@@ -1,0 +1,34 @@
+export interface Level { id: string; name: string; objects: unknown[] }
+
+export interface Project {
+  formatVersion: 1;
+  id: string;
+  name: string;
+  description: string;
+  screen: { width: number; height: number };
+  startLevelId: string;
+  levels: Level[];
+  updatedAt: number;
+}
+
+export function createProject(name: string): Project {
+  const level: Level = { id: crypto.randomUUID(), name: "レベル1", objects: [] };
+  return {
+    formatVersion: 1, id: crypto.randomUUID(), name, description: "",
+    screen: { width: 1280, height: 720 },
+    startLevelId: level.id, levels: [level], updatedAt: Date.now(),
+  };
+}
+
+/** ファイルから読み込んだ内容を検査し、新しいIDのプロジェクトにする */
+export function parseProject(text: string): Project {
+  const p = JSON.parse(text);
+  const ok = p?.formatVersion === 1 && typeof p.name === "string" &&
+    typeof p.description === "string" &&
+    Number.isFinite(p.screen?.width) && Number.isFinite(p.screen?.height) &&
+    Array.isArray(p.levels) && p.levels.length > 0 &&
+    p.levels.every((l: Level) => typeof l?.id === "string" && typeof l.name === "string" && Array.isArray(l.objects));
+  if (!ok) throw new Error("invalid project");
+  if (!p.levels.some((l: Level) => l.id === p.startLevelId)) p.startLevelId = p.levels[0].id;
+  return { ...p, id: crypto.randomUUID(), updatedAt: Date.now() };
+}
