@@ -64,3 +64,19 @@ h3 { font-size:14px; margin:16px 0 4px; }
 .pane { flex:1; min-height:0; display:flex; flex-direction:column; }
 .code { flex:1; min-height:0; }
 .viewport .info { position:absolute; left:12px; top:0; color:#ffd966; pointer-events:none; }
+.tiles button { display:flex; gap:6px; align-items:center; overflow-wrap:anywhere; text-align:left; }
+.tiles.below button { flex-direction:column; justify-content:flex-start; gap:2px; width:96px; text-align:center; border-color:transparent; }
+.tiles.below button:hover, .tiles.below button:focus-visible { border-color:var(--line); }
+.tiles.below .tile-icon { font-size:40px; line-height:1.2; }
+.tiles.below .tile-name { width:100%; font-size:13px; line-height:1.3; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.preview { flex:1; min-height:0; display:flex; flex-direction:column; }
+.preview[hidden], .preview [hidden] { display:none; }
+.stage { flex:1; min-height:0; position:relative; overflow:hidden; touch-action:none; cursor:grab; background:#2b313c; }
+.stage.cropping { cursor:crosshair; }
+.stage > img, .stage > canvas { position:absolute; left:0; top:0; max-width:none; transform-origin:0 0; user-select:none;
+  background:repeating-conic-gradient(#888 0 25%,#bbb 0 50%) 0 0 / 16px 16px; }
+.selection { position:absolute; border:2px solid #ffd966; box-shadow:0 0 0 9999px #0008; pointer-events:none; }
+.player { flex:1; min-height:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:8px; }
+.player video { flex:1; min-height:0; width:100%; background:#000; }
+.player .seek { display:flex; gap:8px; align-items:center; width:min(640px,100%); }
+.player .seek input { flex:1; min-width:0; padding:0; }
