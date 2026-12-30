@@ -1,5 +1,7 @@
 import * as THREE from "three";
-import type { SceneObject, Shape } from "../core/scene";
+import type { ProjectFile } from "../core/files";
+import { primitive } from "../core/mesh";
+import type { MeshData, SceneObject, Shape } from "../core/scene";
 
 const GEOMETRY: Record<Shape, () => THREE.BufferGeometry> = {
   box: () => new THREE.BoxGeometry(1, 1, 1),
@@ -10,14 +12,178 @@ const GEOMETRY: Record<Shape, () => THREE.BufferGeometry> = {
   plane: () => new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
 };
 
-export const createMesh = (type: Shape) =>
-  new THREE.Mesh(GEOMETRY[type](), new THREE.MeshStandardMaterial({ side: type === "plane" ? THREE.DoubleSide : THREE.FrontSide }));
+/** 面の法線(長さは面積に比例) */
+export function faceNormal(points: THREE.Vector3[]) {
+  const n = new THREE.Vector3();
+  points.forEach((a, i) => {
+    const b = points[(i + 1) % points.length];
+    n.x += (a.y - b.y) * (a.z + b.z);
+    n.y += (a.z - b.z) * (a.x + b.x);
+    n.z += (a.x - b.x) * (a.y + b.y);
+  });
+  return n;
+}
 
-export function applyObject(mesh: THREE.Mesh, o: SceneObject) {
+/** ポリゴンを三角形にする。userData.faceOfTriは三角形がどの面かを表す */
+export function buildGeometry(g: MeshData) {
+  const points = g.v.map((p) => new THREE.Vector3(...p));
+  const normals = g.f.map((f) => faceNormal(f.map((i) => points[i])));
+  const units = normals.map((n) => n.clone().normalize());
+  const around: number[][] = g.v.map(() => []);
+  g.f.forEach((f, i) => f.forEach((v) => around[v].push(i)));
+  const position: number[] = [], normal: number[] = [], color: number[] = [], faceOfTri: number[] = [];
+  g.f.forEach((f, fi) => {
+    const u = new THREE.Vector3(1, 0, 0);
+    if (Math.abs(units[fi].x) > 0.9) u.set(0, 1, 0);
+    u.cross(units[fi]).normalize();
+    const w = units[fi].clone().cross(u);
+    const flat = f.map((i) => new THREE.Vector2(points[i].dot(u), points[i].dot(w)));
+    const tint = g.c && new THREE.Color(g.c[fi]);
+    for (const tri of THREE.ShapeUtils.triangulateShape(flat, [])) {
+      faceOfTri.push(fi);
+      for (const k of tri) {
+        const v = f[k];
+        position.push(...points[v].toArray());
+        // 角度の浅い面どうしは滑らかにつなぐ
+        const n = new THREE.Vector3();
+        for (const other of around[v]) if (units[other].dot(units[fi]) > 0.8) n.add(normals[other]);
+        normal.push(...n.normalize().toArray());
+        if (tint) color.push(tint.r, tint.g, tint.b);
+      }
+    }
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normal, 3));
+  if (g.c) geometry.setAttribute("color", new THREE.Float32BufferAttribute(color, 3));
+  geometry.userData.faceOfTri = faceOfTri;
+  return geometry;
+}
+
+/** エディタで音の位置を示すアイコン */
+function speakerTexture(muted: boolean) {
+  const canvas = Object.assign(document.createElement("canvas"), { width: 128, height: 128 });
+  const c = canvas.getContext("2d")!;
+  c.font = "96px sans-serif";
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.fillText(muted ? "🔇" : "🔊", 64, 68);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+const disposeMaterial = (m: THREE.Material) => {
+  (m as THREE.MeshBasicMaterial).map?.dispose();
+  m.dispose();
+};
+
+export function disposeMesh(mesh: THREE.Mesh) {
+  mesh.geometry.dispose();
+  disposeMaterial(mesh.material as THREE.Material);
+}
+
+/** 中身はapplyObjectで作る */
+export const createMesh = () => new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+
+export function applyObject(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile[], editor = false) {
   mesh.name = o.id;
   mesh.position.set(...o.position);
   const [x, y, z] = o.rotation.map(THREE.MathUtils.degToRad);
   mesh.rotation.set(x, y, z);
   mesh.scale.set(...o.scale);
-  (mesh.material as THREE.MeshStandardMaterial).color.set(o.color);
+
+  const image = o.type === "image" ? files.find((f) => f.id === o.asset)?.data : undefined;
+  const key = [o.type, image, o.type === "sound" && o.muted, !!o.geometry?.c];
+  const old = mesh.userData.key as unknown[] | undefined;
+  const changed = !old || key.some((k, i) => k !== old[i]);
+  if (changed || mesh.userData.geometry !== o.geometry) {
+    mesh.geometry.dispose();
+    mesh.geometry = o.geometry ? buildGeometry(o.geometry)
+      : o.type === "image" ? new THREE.PlaneGeometry(1, 1)
+      : o.type === "sound" ? new THREE.PlaneGeometry(0.6, 0.6)
+      : GEOMETRY[o.type as Shape]();
+    mesh.userData.geometry = o.geometry;
+  }
+  if (changed) {
+    disposeMaterial(mesh.material as THREE.Material);
+    if (o.type === "image") {
+      // 素材が削除されていたら紫の板にする
+      const map = image ? new THREE.TextureLoader().load(image) : null;
+      if (map) map.colorSpace = THREE.SRGBColorSpace;
+      mesh.material = new THREE.MeshBasicMaterial({ map, transparent: true, alphaTest: 0.01, side: THREE.DoubleSide });
+    } else if (o.type === "sound") {
+      // ゲーム中は見えない。エディタではアイコンを常にカメラへ向ける
+      mesh.material = new THREE.MeshBasicMaterial({ map: editor ? speakerTexture(!!o.muted) : null, transparent: true, depthTest: false, depthWrite: false, visible: editor });
+      mesh.renderOrder = 1; // 他の物体に隠れないようにする
+      mesh.onBeforeRender = (_r, _s, camera) => { mesh.quaternion.copy(camera.quaternion); mesh.updateMatrixWorld(); };
+    } else {
+      mesh.material = new THREE.MeshStandardMaterial({
+        vertexColors: !!o.geometry?.c,
+        side: o.geometry || o.type === "plane" ? THREE.DoubleSide : THREE.FrontSide,
+      });
+    }
+    mesh.userData.key = key;
+  }
+  const material = mesh.material as THREE.MeshStandardMaterial;
+  if (o.geometry?.c || o.type === "sound") material.color.set(0xffffff);
+  else material.color.set(image === undefined && o.type === "image" ? "#ff00ff" : o.color);
+}
+
+/** 素材を置いた音を、ミュートでないものだけループ再生する */
+export function createSounds() {
+  const playing = new Map<string, HTMLAudioElement>();
+  let paused = false;
+  const resume = () => { if (!paused) for (const a of playing.values()) if (a.paused) a.play().catch(() => {}); };
+  // ブラウザが自動再生を止めた場合は、次の操作で鳴らす
+  addEventListener("pointerdown", resume);
+  addEventListener("keydown", resume);
+  return {
+    sync(objects: SceneObject[], files: ProjectFile[]) {
+      const wanted = new Map(objects.flatMap((o) => {
+        const data = o.type === "sound" && !o.muted && files.find((f) => f.id === o.asset)?.data;
+        return data ? [[o.id, data] as const] : [];
+      }));
+      for (const [id, a] of playing) if (wanted.get(id) !== a.src) { a.pause(); playing.delete(id); }
+      for (const [id, data] of wanted) if (!playing.has(id)) {
+        const a = new Audio(data);
+        a.loop = true;
+        playing.set(id, a);
+      }
+      resume();
+    },
+    setPaused(value: boolean) {
+      paused = value;
+      if (paused) playing.forEach((a) => a.pause());
+      else resume();
+    },
+    dispose() {
+      playing.forEach((a) => a.pause());
+      playing.clear();
+      removeEventListener("pointerdown", resume);
+      removeEventListener("keydown", resume);
+    },
+  };
+}
+
+/** 複数の図形を1つのメッシュオブジェクトにまとめる(頂点は新しい中心からの相対位置) */
+export function mergeObjects(objects: SceneObject[]) {
+  const v: THREE.Vector3[] = [], f: number[][] = [], c: string[] = [];
+  for (const o of objects) {
+    const data = o.geometry ?? primitive(o.type as Shape);
+    const [x, y, z] = o.rotation.map(THREE.MathUtils.degToRad);
+    const matrix = new THREE.Matrix4().compose(new THREE.Vector3(...o.position),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z)), new THREE.Vector3(...o.scale));
+    const offset = v.length;
+    const flipped = matrix.determinant() < 0; // 反転していると面の向きが逆になる
+    v.push(...data.v.map((p) => new THREE.Vector3(...p).applyMatrix4(matrix)));
+    data.f.forEach((face, i) => {
+      const next = face.map((k) => k + offset);
+      f.push(flipped ? next.reverse() : next);
+      c.push(data.c?.[i] ?? o.color);
+    });
+  }
+  const center = new THREE.Box3().setFromPoints(v).getCenter(new THREE.Vector3());
+  const geometry: MeshData = { v: v.map((p) => p.sub(center).toArray()), f, ...(c.some((x) => x !== c[0]) && { c }) };
+  return { position: center.toArray(), geometry, color: c[0] };
 }

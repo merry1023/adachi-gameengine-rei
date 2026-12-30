@@ -1,9 +1,10 @@
 import type { GameData } from "../runtime/player";
 import { button, h } from "./dom";
 
-export function play(data: GameData, screen: { width: number; height: number }) {
+export function play(data: GameData, screen: { width: number; height: number }, onClose: () => void) {
   const frame = h("iframe", { title: "ゲーム画面" });
   frame.setAttribute("sandbox", "allow-scripts"); // allow-same-originは付けない
+  frame.allow = "autoplay"; // 環境音を鳴らす
   frame.style.aspectRatio = `${screen.width} / ${screen.height}`;
   frame.style.width = `min(100%, ${(62 * screen.width) / screen.height}vh)`;
   frame.srcdoc = `<!doctype html><meta charset="utf-8"><style>body{margin:0;overflow:hidden}canvas{display:block}</style>
@@ -23,7 +24,7 @@ export function play(data: GameData, screen: { width: number; height: number }) 
       log.scrollTop = log.scrollHeight;
     }
   }, { signal: abort.signal });
-  d.onclose = () => { abort.abort(); d.remove(); };
+  d.onclose = () => { abort.abort(); d.remove(); onClose(); };
   document.body.append(d);
   d.showModal();
 }

@@ -7,6 +7,7 @@ interface Options {
   open(file: ProjectFile): void;
   usage(id: string): string;
   removed(): void;
+  place(file: ProjectFile): void;
 }
 
 export const FILE_DRAG = "application/x-egm-file";
@@ -142,7 +143,7 @@ export function createContent(o: Options) {
       b.onkeydown = (e) => e.key === "Enter" && (e.preventDefault(), open());
       b.draggable = true;
       b.ondragstart = (e) => e.dataTransfer!.setData(FILE_DRAG, f.id);
-      b.oncontextmenu = (e) => showMenu(e, [["開く", open], ["名前を変更", () => rename(f)], ["削除", () => remove(f)]]);
+      b.oncontextmenu = (e) => showMenu(e, [["開く", open], ...(["image", "audio"].includes(mediaType(f) ?? "") ? [["シーンに配置", () => o.place(f)] as [string, () => void]] : []), ["名前を変更", () => rename(f)], ["削除", () => remove(f)]]);
       if (f.kind === "folder") dropInto(b, f.id);
       return b;
     }));

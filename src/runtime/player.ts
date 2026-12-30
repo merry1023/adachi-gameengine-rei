@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import type { ProjectFile } from "../core/files";
 import type { SceneObject } from "../core/scene";
-import { applyObject, createMesh } from "./shapes";
+import { applyObject, createMesh, createSounds } from "./shapes";
 
 export interface GameData {
   objects: SceneObject[];
@@ -41,12 +41,13 @@ function run(data: GameData) {
   addEventListener("blur", () => held.clear());
 
   const meshes = data.objects.map((o) => {
-    const mesh = createMesh(o.type);
-    applyObject(mesh, o);
+    const mesh = createMesh();
+    applyObject(mesh, o, data.files);
     mesh.name = o.name;
     scene.add(mesh);
     return mesh;
   });
+  createSounds().sync(data.objects, data.files);
   const game = {
     input: { isDown: (code: string) => held.has(code) },
     find: (name: string) => scene.getObjectByName(name),

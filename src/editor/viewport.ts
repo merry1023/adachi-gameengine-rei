@@ -1,9 +1,13 @@
 import * as THREE from "three";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
-import type { SceneObject, Vec3 } from "../core/scene";
-import { applyObject, createMesh } from "../runtime/shapes";
+import type { ProjectFile } from "../core/files";
+import { extrude, primitive } from "../core/mesh";
+import type { MeshData, SceneObject, Vec3 } from "../core/scene";
+import { applyObject, buildGeometry, createMesh, disposeMesh, faceNormal } from "../runtime/shapes";
+import { FILE_DRAG } from "./content";
 import { dialog, h } from "./dom";
 import { createModal } from "./modal";
+import { createPolyEdit, ELEMENTS, type ElementKind } from "./polyedit";
 
 const KEY_STORE = "egm-camera-keys";
 const ACTIONS = { forward: "前へ", back: "後ろへ", left: "左へ", right: "右へ", down: "下へ", up: "上へ" } as const;
@@ -19,9 +23,16 @@ function loadKeys(): Record<Action, string> {
 
 /** 3Dビューを作る。戻り値の dispose は画面を離れるときに呼ぶ */
 export type Mode = "translate" | "rotate" | "scale";
+export type Transform = { id: string; position: Vec3; rotation: Vec3; scale: Vec3 };
 interface Events {
-  onSelect(id?: string): void;
-  onTransform(id: string, t: { position: Vec3; rotation: Vec3; scale: Vec3 }): void;
+  onPick(id: string | undefined, additive: boolean): void;
+  onBox(ids: string[], additive: boolean): void;
+  onTransform(changes: Transform[]): void;
+  onGeometry(id: string, geometry: MeshData): void;
+  /** ポリゴン編集の状態が変わった */
+  onEditChange(): void;
+  onContext(id: string | undefined, x: number, y: number): void;
+  onDropFile(fileId: string, position: Vec3): void;
 }
 
 export function createViewport(events: Events) {
@@ -38,7 +49,7 @@ export function createViewport(events: Events) {
     new THREE.HemisphereLight(0xffffff, 0x333844, 1.5), sun);
 
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
-  const target = new THREE.Vector3(0, 0.5, 0);
+  const target_ = new THREE.Vector3(0, 0.5, 0);
   let yaw = Math.PI / 4, pitch = 0.5, distance = 6;
 
   let keys = loadKeys();
@@ -47,31 +58,117 @@ export function createViewport(events: Events) {
   let objectMode = false;
 
   const meshes = new Map<string, THREE.Mesh>();
+  let objects: SceneObject[] = [];
+  let selected: string[] = [];
   const gizmo = new TransformControls(camera, canvas); // 自前のpointer処理より先に登録する
-  scene.add(gizmo.getHelper());
+  const pivot = new THREE.Object3D();
+  const poly = createPolyEdit(camera, canvas);
+  scene.add(gizmo.getHelper(), pivot, poly.overlay);
+  let editId: string | undefined;
   let gizmoUsed = false;
-  gizmo.addEventListener("mouseDown", () => (gizmoUsed = true));
-  gizmo.addEventListener("mouseUp", () => gizmo.object && emit(gizmo.object));
-  const emit = (m: THREE.Object3D) => {
+  let press: { x: number; y: number } | undefined;
+  let proxy: THREE.Object3D | undefined; // 移動・回転・拡大の対象
+
+  // pivotの動きを、複数のオブジェクトや頂点に反映する
+  let applyPivot = () => {};
+  let commitPivot = () => {};
+  const inverse = new THREE.Matrix4();
+  const delta = () => { pivot.updateMatrix(); return pivot.matrix.clone().multiply(inverse); };
+  const rememberPivot = () => { pivot.updateMatrix(); inverse.copy(pivot.matrix).invert(); };
+
+  const toTransform = (m: THREE.Object3D): Transform => {
     const deg = (r: number) => +THREE.MathUtils.radToDeg(r).toFixed(3);
-    events.onTransform(m.name, {
-      position: m.position.toArray(), scale: m.scale.toArray(),
+    return {
+      id: m.name, position: m.position.toArray(), scale: m.scale.toArray(),
       rotation: [deg(m.rotation.x), deg(m.rotation.y), deg(m.rotation.z)],
-    });
+    };
   };
+
+  function target() {
+    proxy = undefined;
+    applyPivot = commitPivot = () => {};
+    pivot.quaternion.identity();
+    pivot.scale.set(1, 1, 1);
+    const mesh = editId ? meshes.get(editId) : undefined;
+    if (mesh) {
+      const chosen = [...poly.selected];
+      if (chosen.length) {
+        mesh.updateMatrixWorld();
+        const start = poly.geometry;
+        const world = chosen.map((i) => new THREE.Vector3(...start.v[i]).applyMatrix4(mesh.matrixWorld));
+        pivot.position.set(0, 0, 0);
+        world.forEach((p) => pivot.position.add(p));
+        pivot.position.divideScalar(world.length);
+        pivot.quaternion.copy(mesh.quaternion); // 拡大はオブジェクトの軸
+        rememberPivot();
+        proxy = pivot;
+        let moved = start;
+        applyPivot = () => {
+          const d = delta();
+          const toLocal = mesh.matrixWorld.clone().invert();
+          const v = start.v.slice();
+          chosen.forEach((i, k) => (v[i] = world[k].clone().applyMatrix4(d).applyMatrix4(toLocal).toArray()));
+          moved = { ...start, v };
+          mesh.geometry.dispose();
+          mesh.geometry = buildGeometry(moved);
+          poly.set(mesh, moved);
+        };
+        commitPivot = () => {
+          mesh.userData.geometry = moved;
+          events.onGeometry(editId!, moved);
+        };
+      }
+    } else if (selected.length === 1) {
+      proxy = meshes.get(selected[0]);
+      commitPivot = () => proxy && events.onTransform([toTransform(proxy)]);
+    } else if (selected.length > 1) {
+      const chosen = selected.flatMap((id) => meshes.get(id) ?? []);
+      pivot.position.set(0, 0, 0);
+      chosen.forEach((m) => pivot.position.add(m.position));
+      pivot.position.divideScalar(chosen.length);
+      rememberPivot();
+      proxy = pivot;
+      const starts = chosen.map((m) => { m.updateMatrix(); return m.matrix.clone(); });
+      applyPivot = () => {
+        const d = delta();
+        chosen.forEach((m, i) => d.clone().multiply(starts[i]).decompose(m.position, m.quaternion, m.scale));
+      };
+      commitPivot = () => events.onTransform(chosen.map(toTransform));
+    }
+    if (proxy) gizmo.attach(proxy); else gizmo.detach();
+  }
+  let gizmoMoved = false;
+  gizmo.addEventListener("mouseDown", () => { gizmoUsed = true; gizmoMoved = false; });
+  gizmo.addEventListener("objectChange", () => { gizmoMoved = true; applyPivot(); });
+  gizmo.addEventListener("mouseUp", () => { if (gizmoMoved) { commitPivot(); target(); } });
+
   const remove = (id: string, m: THREE.Mesh) => {
-    if (gizmo.object === m) gizmo.detach();
     scene.remove(m);
-    m.geometry.dispose();
-    (m.material as THREE.Material).dispose();
+    disposeMesh(m);
     meshes.delete(id);
   };
-  let press: { x: number; y: number } | undefined;
-  const pick = (e: PointerEvent) => {
+  const ndc = (e: { clientX: number; clientY: number }) => {
     const r = canvas.getBoundingClientRect();
+    return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  };
+  const objectAt = (e: { clientX: number; clientY: number }) => {
     const ray = new THREE.Raycaster();
-    ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
-    events.onSelect(ray.intersectObjects([...meshes.values()], false)[0]?.object.name);
+    ray.setFromCamera(ndc(e), camera);
+    return ray.intersectObjects([...meshes.values()], false)[0]?.object.name;
+  };
+  /** 中心か角が四角の中にあるオブジェクト */
+  const objectsIn = (inside: (x: number, y: number) => boolean) => {
+    const r = canvas.getBoundingClientRect();
+    return [...meshes].filter(([, m]) => {
+      m.updateMatrixWorld();
+      const p = m.geometry.getAttribute("position");
+      const points = [new THREE.Vector3()];
+      for (let i = 0; i < p.count; i++) points.push(new THREE.Vector3().fromBufferAttribute(p, i));
+      return points.some((v) => {
+        v.applyMatrix4(m.matrixWorld).project(camera);
+        return v.z < 1 && inside(r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height);
+      });
+    }).map(([id]) => id);
   };
 
   const hint = h("p", { className: "hint" });
@@ -79,10 +176,29 @@ export function createViewport(events: Events) {
     active = on;
     if (!on) held.clear();
     wrap.classList.toggle("active", on);
-    hint.textContent = objectMode
-      ? "オブジェクト操作(G:移動 R:回転 S:拡大縮小 / 1でカメラ)"
-      : on ? "カメラ操作中(Escで解除 / 2でオブジェクト操作)" : "クリックでキー操作(2でオブジェクト操作)";
+    updateHint();
   };
+  /** 今の状態でできる操作を左下に出す */
+  function updateHint() {
+    const moveKeys = [keys.forward, keys.left, keys.back, keys.right, keys.down, keys.up].map((c) => c.replace(/^(Key|Digit)/, "")).join(" ");
+    const view = "ホイール押し込み: 回転 (+Shift: 移動) / ホイール: ズーム / Space+ドラッグ: 回転";
+    const mode = objectMode ? "1: カメラ操作へ" : active ? `${moveKeys}: カメラ移動 / Esc: 解除 / 2: オブジェクト操作へ` : "クリック: カメラ移動を有効化 / 2: オブジェクト操作へ";
+    let lines: string[];
+    if (modal.active) lines = ["マウス: 調整 / X・Y・Z: 軸を指定 / 数値(-可): 入力", "クリック・Enter: 確定 / Esc・右クリック: 取消"];
+    else if (editId) lines = [
+      `ポリゴン編集(${ELEMENTS[poly.kind]}) 3: 頂点 / 4: 辺 / 5: 面 / Tab・Esc: 終了`,
+      "クリック: 選択 / Shift+クリック: 追加・解除 / ドラッグ: 四角で選択",
+      ...(poly.selected.size ? [objectMode ? "G: 移動 / R: 回転 / S: 拡大縮小 / E: 押し出し" : "2を押すと G・R・S・E が使えます / ハンドルをドラッグ: 変形"] : []),
+      mode, view,
+    ];
+    else lines = [
+      selected.length ? `${selected.length}個を選択中 / 右クリック: メニュー${objects.some((o) => o.type === "sound" && selected.includes(o.id)) ? "(ミュート)" : ""}` : "",
+      "クリック: 選択 / Shift+クリック: 複数選択 / ドラッグ: 四角で選択",
+      ...(selected.length ? [objectMode ? "G: 移動 / R: 回転 / S: 拡大縮小 / Ctrl+D: 複製 / Delete: 削除" : "ハンドルをドラッグ: 変形 / Ctrl+D: 複製 / Delete: 削除"] : []),
+      mode, view,
+    ];
+    hint.textContent = lines.filter(Boolean).join("\n");
+  }
 
   const settings = async () => {
     setActive(false);
@@ -101,8 +217,8 @@ export function createViewport(events: Events) {
     const reset = h("input", { type: "checkbox" });
     if (!(await dialog("キー設定", "保存", ...rows, h("label", {}, "初期設定に戻す", reset)))) return;
     const result = reset.checked ? DEFAULT_KEYS : next;
-    if (Object.values(result).some((c) => c === "Digit1" || c === "Digit2")) {
-      alert("1と2はモード切り替えに使うため、設定できません。");
+    if (Object.values(result).some((c) => /^Digit[1-5]$/.test(c))) {
+      alert("1〜5はモードや要素の切り替えに使うため、設定できません。");
       return;
     }
     if (new Set(Object.values(result)).size < Object.keys(ACTIONS).length) {
@@ -111,17 +227,90 @@ export function createViewport(events: Events) {
     }
     keys = { ...result };
     try { localStorage.setItem(KEY_STORE, JSON.stringify(keys)); } catch { /* 保存できなくても今の画面では使える */ }
+    updateHint();
   };
 
   const info = h("p", { className: "info", role: "status" });
   const wrap = h("div", { className: "viewport" }, canvas, hint, info);
   const mouse = new THREE.Vector2();
-  const modal = createModal(camera, canvas, (text) => (info.textContent = text));
+  const modal = createModal(camera, canvas, (text) => (info.textContent = text), () => applyPivot());
+  let cancelExtrude: (() => void) | undefined;
   const finish = (ok: boolean) => {
-    const m = modal.end(ok);
+    if (!modal.active) return;
+    const moved = modal.end(ok);
     gizmo.enabled = true;
-    if (m) emit(m);
+    if (moved) commitPivot();
+    else cancelExtrude?.();
+    cancelExtrude = undefined;
+    target();
+    updateHint();
   };
+  const startModal = (kind: "g" | "r" | "s", dir?: THREE.Vector3) => {
+    if (!proxy) return;
+    gizmo.enabled = false;
+    modal.start(proxy, kind, mouse, dir);
+    updateHint();
+  };
+
+  function doExtrude() {
+    const mesh = editId ? meshes.get(editId) : undefined;
+    if (!mesh || modal.active) return;
+    const before = poly.geometry, chosen = new Set(poly.selected);
+    const result = extrude(before, chosen);
+    if (!result) return void (info.textContent = "押し出すには面か辺を選んでください");
+    const show = (g: MeshData, selection: Set<number>) => {
+      mesh.geometry.dispose();
+      mesh.geometry = buildGeometry(g);
+      poly.set(mesh, g, selection);
+    };
+    show(result.geometry, result.selected);
+    target();
+    // 面の向き(ワールド)
+    const dir = new THREE.Vector3();
+    for (const i of result.faces) dir.add(faceNormal(before.f[i].map((v) => new THREE.Vector3(...before.v[v]))));
+    dir.applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld));
+    cancelExtrude = () => show(before, chosen);
+    startModal("g", dir.lengthSq() > 0.5 ? dir.normalize() : undefined);
+  }
+
+  function startEdit(id: string) {
+    const o = objects.find((x) => x.id === id), mesh = meshes.get(id);
+    if (!o || !mesh || o.type === "image" || o.type === "sound") return;
+    finish(false);
+    editId = id;
+    objectMode = true;
+    held.clear();
+    const data = o.geometry ?? primitive(o.type as Parameters<typeof primitive>[0]);
+    mesh.geometry.dispose();
+    mesh.geometry = buildGeometry(data); // 面を選べるようにポリゴンから作り直す
+    mesh.userData.geometry = o.geometry;
+    poly.set(mesh, data, new Set());
+    target();
+    updateHint();
+    events.onEditChange();
+  }
+  function stopEdit() {
+    if (!editId) return;
+    finish(false);
+    const mesh = meshes.get(editId), o = objects.find((x) => x.id === editId);
+    editId = undefined;
+    poly.stop();
+    info.textContent = "";
+    if (mesh && o) { mesh.userData.key = undefined; applyObject(mesh, o, files, true); }
+    target();
+    updateHint();
+    events.onEditChange();
+  }
+  let files: ProjectFile[] = [];
+  const setElement = (kind: ElementKind) => {
+    finish(false);
+    poly.setKind(kind);
+    updateHint();
+    events.onEditChange();
+  };
+
+  const marquee = h("div", { className: "marquee", hidden: true });
+  wrap.append(marquee);
   setActive(false);
 
   const abort = new AbortController();
@@ -133,16 +322,30 @@ export function createViewport(events: Events) {
   canvas.addEventListener("pointerenter", () => (hover = true), { signal });
   canvas.addEventListener("pointerleave", () => (hover = false), { signal });
   canvas.addEventListener("mousedown", (e) => e.button === 1 && e.preventDefault(), { signal });
+  let menuPress = false;
   canvas.addEventListener("pointerdown", (e) => {
+    menuPress = e.button === 2;
     if (e.button === 0) {
       canvas.focus();
       setActive(true);
       press = !space && !gizmoUsed ? { x: e.clientX, y: e.clientY } : undefined;
+      if (press) canvas.setPointerCapture(e.pointerId);
     }
     if (e.button === 1 || (e.button === 0 && space)) {
       e.preventDefault();
       canvas.setPointerCapture(e.pointerId);
       drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    }
+  }, { signal });
+  const dragged = (e: PointerEvent) => !!press && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 5;
+  canvas.addEventListener("pointermove", (e) => {
+    if (press && !gizmoUsed && (dragged(e) || !marquee.hidden)) {
+      const r = wrap.getBoundingClientRect();
+      marquee.hidden = false;
+      Object.assign(marquee.style, {
+        left: `${Math.min(press.x, e.clientX) - r.left - 2}px`, top: `${Math.min(press.y, e.clientY) - r.top - 2}px`,
+        width: `${Math.abs(e.clientX - press.x)}px`, height: `${Math.abs(e.clientY - press.y)}px`,
+      });
     }
   }, { signal });
   canvas.addEventListener("pointermove", (e) => {
@@ -151,8 +354,8 @@ export function createViewport(events: Events) {
     drag.x = e.clientX; drag.y = e.clientY;
     if (e.shiftKey) {
       const step = distance * 0.0016;
-      target.addScaledVector(new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0), -dx * step);
-      target.addScaledVector(new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1), dy * step);
+      target_.addScaledVector(new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0), -dx * step);
+      target_.addScaledVector(new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1), dy * step);
     } else {
       yaw -= dx * 0.006;
       pitch = THREE.MathUtils.clamp(pitch + dy * 0.006, -1.5, 1.5);
@@ -160,9 +363,40 @@ export function createViewport(events: Events) {
   }, { signal });
   canvas.addEventListener("pointerup", (e) => {
     if (e.button !== 0) return;
-    if (press && !gizmoUsed && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) pick(e);
+    if (press && !gizmoUsed) {
+      const from = press;
+      const box = !marquee.hidden;
+      const inside = (x: number, y: number) => x >= Math.min(from.x, e.clientX) && x <= Math.max(from.x, e.clientX) &&
+        y >= Math.min(from.y, e.clientY) && y <= Math.max(from.y, e.clientY);
+      if (editId) {
+        if (box) poly.box(inside, e.shiftKey);
+        else poly.pick(e.clientX, e.clientY, e.shiftKey);
+        target();
+        updateHint();
+      } else if (box) events.onBox(objectsIn(inside), e.shiftKey);
+      else events.onPick(objectAt(e), e.shiftKey);
+    }
+    marquee.hidden = true;
     press = undefined;
     gizmoUsed = false;
+  }, { signal });
+  canvas.addEventListener("pointercancel", () => { marquee.hidden = true; press = undefined; gizmoUsed = false; }, { signal });
+  canvas.addEventListener("contextmenu", (e) => {
+    // 変形の取消に使った右クリックではメニューを出さない
+    if (menuPress) events.onContext(editId ? undefined : objectAt(e), e.clientX, e.clientY);
+    menuPress = false;
+  }, { signal });
+  wrap.addEventListener("dragover", (e) => e.dataTransfer?.types.includes(FILE_DRAG) && e.preventDefault(), { signal });
+  wrap.addEventListener("drop", (e) => {
+    const id = e.dataTransfer?.getData(FILE_DRAG);
+    if (!id) return;
+    e.preventDefault();
+    // 落とした場所の地面に置く。地面が見えない場所なら注視点
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc(e), camera);
+    const point = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+    const at = point && point.distanceTo(camera.position) < 100 ? point : target_.clone().setY(0);
+    events.onDropFile(id, [+at.x.toFixed(2), 0, +at.z.toFixed(2)]);
   }, { signal });
   canvas.addEventListener("lostpointercapture", () => (drag = undefined), { signal });
   canvas.addEventListener("wheel", (e) => {
@@ -192,6 +426,11 @@ export function createViewport(events: Events) {
       else modal.key(e);
       return;
     }
+    if (editId && (e.code === "Tab" || e.code === "Escape") && (t === canvas || t === document.body)) {
+      e.preventDefault();
+      stopEdit();
+      return;
+    }
     if (!e.ctrlKey && !e.metaKey && !e.altKey) {
       if (e.code === "Digit1" || e.code === "Digit2") {
         objectMode = e.code === "Digit2";
@@ -199,14 +438,21 @@ export function createViewport(events: Events) {
         setActive(active);
         return;
       }
+      const element = ({ Digit3: "vertex", Digit4: "edge", Digit5: "face" } as const)[e.code as "Digit3"];
+      if (editId && element) return setElement(element);
+      if (editId && objectMode && e.code === "KeyE") {
+        e.preventDefault();
+        doExtrude();
+        return;
+      }
       const kind = ({ KeyG: "g", KeyR: "r", KeyS: "s" } as const)[e.code as "KeyG"];
       if (objectMode && kind) {
         e.preventDefault();
-        if (gizmo.object) { gizmo.enabled = false; modal.start(gizmo.object, kind, mouse); }
+        startModal(kind);
         return;
       }
     }
-    if (e.code === "Space" && (hover || active)) { space = true; gizmo.enabled = false; e.preventDefault(); }
+    if (e.code === "Space" && (hover || active) && t.tagName !== "BUTTON") { space = true; gizmo.enabled = false; e.preventDefault(); }
     if (!active || objectMode) {
       if (e.code === "Escape") setActive(false);
       return;
@@ -235,11 +481,11 @@ export function createViewport(events: Events) {
     const step = Math.min(clock.getDelta(), 0.1) * Math.max(distance, 3) * 0.8;
     const axis = (plus: Action, minus: Action) => Number(held.has(keys[plus])) - Number(held.has(keys[minus]));
     const f = axis("forward", "back"), r = axis("right", "left");
-    target.x += (-Math.sin(yaw) * f + Math.cos(yaw) * r) * step;
-    target.z += (-Math.cos(yaw) * f - Math.sin(yaw) * r) * step;
-    target.y += axis("up", "down") * step;
-    camera.position.setFromSphericalCoords(distance, Math.PI / 2 - pitch, yaw).add(target);
-    camera.lookAt(target);
+    target_.x += (-Math.sin(yaw) * f + Math.cos(yaw) * r) * step;
+    target_.z += (-Math.cos(yaw) * f - Math.sin(yaw) * r) * step;
+    target_.y += axis("up", "down") * step;
+    camera.position.setFromSphericalCoords(distance, Math.PI / 2 - pitch, yaw).add(target_);
+    camera.lookAt(target_);
     camera.updateMatrix();
     renderer.render(scene, camera);
   });
@@ -248,24 +494,44 @@ export function createViewport(events: Events) {
     element: wrap,
     setMode: (mode: Mode) => gizmo.setMode(mode),
     openKeySettings: settings,
-    sync(objects: SceneObject[], selected?: string) {
+    startEdit,
+    stopEdit,
+    setElement,
+    extrude: doExtrude,
+    get editing() { return editId; },
+    get elementKind() { return poly.kind; },
+    sync(next: SceneObject[], nextSelected: string[], nextFiles: ProjectFile[]) {
       finish(false);
+      objects = next;
+      selected = nextSelected;
+      files = nextFiles;
       for (const [id, m] of meshes) if (!objects.some((o) => o.id === id)) remove(id, m);
       for (const o of objects) {
         let m = meshes.get(o.id);
-        if (!m) { m = createMesh(o.type); meshes.set(o.id, m); scene.add(m); }
-        applyObject(m, o);
+        if (!m) { m = createMesh(); meshes.set(o.id, m); scene.add(m); }
+        if (o.id !== editId) applyObject(m, o, files, true);
       }
-      const target = selected ? meshes.get(selected) : undefined;
-      if (target) gizmo.attach(target); else gizmo.detach();
+      const edited = editId ? objects.find((o) => o.id === editId) : undefined;
+      if (editId && (!edited || selected.length !== 1 || selected[0] !== editId)) return stopEdit();
+      if (edited) {
+        const mesh = meshes.get(edited.id)!;
+        // 自分の確定以外で形が変わった(元に戻すなど)ときは選択を解除する
+        const external = mesh.userData.geometry !== edited.geometry;
+        const data = edited.geometry ?? primitive(edited.type as Parameters<typeof primitive>[0]);
+        mesh.userData.key = undefined;
+        applyObject(mesh, { ...edited, geometry: data }, files, true);
+        mesh.userData.geometry = edited.geometry;
+        poly.set(mesh, data, external ? new Set() : poly.selected);
+      }
+      target();
+      updateHint();
     },
     dispose() {
       gizmo.dispose();
       abort.abort();
       renderer.setAnimationLoop(null);
-      scene.traverse((o) => {
-        if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
-      });
+      poly.stop();
+      meshes.forEach((m, id) => remove(id, m));
       renderer.dispose();
       renderer.forceContextLoss();
     },
