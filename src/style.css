@@ -118,3 +118,7 @@ h3 { font-size:14px; margin:16px 0 4px; }
 .details img { max-width:200px; max-height:200px; border-radius:6px; }
 .details dl { display:grid; grid-template-columns:auto 1fr; gap:2px 12px; margin:0; } .details dd { margin:0; }
 .details .lyrics { white-space:pre-wrap; text-align:center; margin:0; }
+.content-files, .log-view { flex:1; min-height:0; display:flex; flex-direction:column; }
+.content-files[hidden], .log-view[hidden] { display:none; }
+.log-list { flex:1; overflow:auto; margin:0; padding:4px 8px; list-style:none; font:13px/1.5 monospace; }
+.log-list li { display:block; padding:0; border:0; white-space:pre-wrap; cursor:pointer; }
