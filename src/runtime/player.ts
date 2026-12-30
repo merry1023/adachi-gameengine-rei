@@ -16,7 +16,7 @@ interface Instance extends Script { name: string; obj: THREE.Mesh | null }
 
 const send = (type: string, text = "") => parent.postMessage({ egm: type, text }, "*");
 
-function run(data: GameData) {
+async function run(data: GameData) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   document.body.append(renderer.domElement);
   const scene = new THREE.Scene();
@@ -84,6 +84,7 @@ function run(data: GameData) {
       s.update = undefined;
     }
   };
+  await Promise.all(meshes.map((m) => m.userData.ready)); // モデルがそろってから始める
   instances.forEach((s) => call(s, "start"));
   let last: number | undefined;
   renderer.setAnimationLoop((time) => {
@@ -99,6 +100,6 @@ let started = false;
 addEventListener("message", (e) => {
   if (e.source !== parent || started || !e.data?.egmData) return;
   started = true;
-  try { run(e.data.egmData); } catch (error) { send("error", String(error)); }
+  run(e.data.egmData).catch((error) => send("error", String(error)));
 });
 send("ready");

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { ProjectFile } from "../core/files";
+import { loadModel } from "./models";
 import { primitive } from "../core/mesh";
 import type { MeshData, SceneObject, Shape } from "../core/scene";
 
@@ -79,6 +80,14 @@ const disposeMaterial = (m: THREE.Material) => {
 };
 
 export function disposeMesh(mesh: THREE.Mesh) {
+  for (const child of [...mesh.children]) {
+    child.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.geometry.dispose();
+      [o.material].flat().forEach(disposeMaterial);
+    });
+    mesh.remove(child);
+  }
   mesh.geometry.dispose();
   disposeMaterial(mesh.material as THREE.Material);
 }
@@ -94,20 +103,41 @@ export function applyObject(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile
   mesh.scale.set(...o.scale);
 
   const image = o.type === "image" ? files.find((f) => f.id === o.asset)?.data : undefined;
-  const key = [o.type, image, o.type === "sound" && o.muted, !!o.geometry?.c];
+  const model = o.type === "model" ? files.find((f) => f.id === o.asset) : undefined;
+  const key = [o.type, image, model?.data, o.type === "sound" && o.muted, !!o.geometry?.c];
   const old = mesh.userData.key as unknown[] | undefined;
   const changed = !old || key.some((k, i) => k !== old[i]);
   if (changed || mesh.userData.geometry !== o.geometry) {
-    mesh.geometry.dispose();
+    if (o.type !== "model") mesh.geometry.dispose();
     mesh.geometry = o.geometry ? buildGeometry(o.geometry)
       : o.type === "image" ? new THREE.PlaneGeometry(1, 1)
+      : o.type === "model" ? mesh.geometry
       : o.type === "sound" ? new THREE.PlaneGeometry(0.6, 0.6)
       : GEOMETRY[o.type as Shape]();
     mesh.userData.geometry = o.geometry;
   }
   if (changed) {
+    if (o.type === "model") {
+      disposeMesh(mesh);
+      mesh.geometry = new THREE.BufferGeometry();
+    }
     disposeMaterial(mesh.material as THREE.Material);
-    if (o.type === "image") {
+    if (o.type === "model") {
+      // 本体は空のまま、読み込んだモデルを子にする
+      mesh.material = new THREE.MeshBasicMaterial({ visible: false });
+      const holder = new THREE.Group();
+      mesh.add(holder);
+      const siblings = files.filter((f) => f.parent === model?.parent);
+      mesh.userData.ready = (model?.data ? loadModel(model, siblings, new Set()) : Promise.reject(new Error("ファイルがありません")))
+        .then(({ object }) => {
+          if (/\.fbx$/i.test(model!.name)) object.scale.multiplyScalar(0.01); // FBXはcm単位が多い
+          holder.add(object);
+        })
+        .catch((e) => {
+          holder.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xff5555, wireframe: true })));
+          console.warn(o.name, e);
+        });
+    } else if (o.type === "image") {
       // 素材が削除されていたら紫の板にする
       const map = image ? new THREE.TextureLoader().load(image) : null;
       if (map) map.colorSpace = THREE.SRGBColorSpace;

@@ -3,7 +3,7 @@ export const SHAPES = {
 } as const;
 export type Shape = keyof typeof SHAPES;
 export type Vec3 = [number, number, number];
-export type ObjectType = Shape | "mesh" | "image" | "sound"; // mesh=結合したオブジェクト
+export type ObjectType = Shape | "mesh" | "image" | "sound" | "model"; // mesh=結合したオブジェクト
 
 /** ポリゴン編集・結合で作る形状。fは頂点番号の並び(外から見て反時計回り)、cは面ごとの色 */
 export interface MeshData { v: Vec3[]; f: number[][]; c?: string[] }
@@ -37,7 +37,7 @@ const isMeshData = (g: any) => Array.isArray(g?.v) && g.v.every(isVec3) && Array
   g.f.every((f: unknown) => Array.isArray(f) && f.length >= 3 && f.every((i) => Number.isInteger(i) && i >= 0 && i < g.v.length));
 
 export function isSceneObject(o: any): o is SceneObject {
-  return typeof o?.id === "string" && typeof o.name === "string" && (Object.hasOwn(SHAPES, o.type) || (o.type === "mesh" && !!o.geometry) || o.type === "image" || o.type === "sound") &&
+  return typeof o?.id === "string" && typeof o.name === "string" && (Object.hasOwn(SHAPES, o.type) || (o.type === "mesh" && !!o.geometry) || o.type === "image" || o.type === "model" || o.type === "sound") &&
     (o.geometry === undefined || isMeshData(o.geometry)) &&
     typeof o.color === "string" && isVec3(o.position) && isVec3(o.rotation) && isVec3(o.scale);
 }

@@ -156,7 +156,9 @@ export function createViewport(events: Events) {
   const objectAt = (e: { clientX: number; clientY: number }) => {
     const ray = new THREE.Raycaster();
     ray.setFromCamera(ndc(e), camera);
-    return ray.intersectObjects([...meshes.values()], false)[0]?.object.name;
+    let hit: THREE.Object3D | null | undefined = ray.intersectObjects([...meshes.values()], true)[0]?.object;
+    while (hit && meshes.get(hit.name) !== hit) hit = hit.parent;
+    return hit?.name;
   };
   /** 中心か角が四角の中にあるオブジェクト */
   const objectsIn = (inside: (x: number, y: number) => boolean) => {
@@ -277,7 +279,7 @@ export function createViewport(events: Events) {
 
   function startEdit(id: string) {
     const o = objects.find((x) => x.id === id), mesh = meshes.get(id);
-    if (!o || !mesh || o.type === "image" || o.type === "sound") return;
+    if (!o || !mesh || o.type === "image" || o.type === "sound" || o.type === "model") return;
     finish(false);
     editId = id;
     objectMode = true;

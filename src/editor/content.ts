@@ -11,7 +11,7 @@ interface Options {
 }
 
 export const FILE_DRAG = "application/x-egm-file";
-const MAX_IMPORT = 10 * 1024 * 1024;
+const MAX_IMPORT = 50 * 1024 * 1024;
 const ICONS = { image: "🖼️", audio: "🎵", video: "🎬", model: "🧊", text: "📄" };
 const icon = (f: ProjectFile) => {
   if (f.kind !== "asset") return f.kind === "folder" ? "📁" : "📜";
@@ -65,7 +65,7 @@ export function createContent(o: Options) {
       } catch { skipped.push(file.name); }
     }
     changed();
-    if (skipped.length) alert(`読み込めませんでした(1ファイル10MBまで): ${skipped.join(", ")}`);
+    if (skipped.length) alert(`読み込めませんでした(1ファイル50MBまで): ${skipped.join(", ")}`);
   };
   const picker = h("input", { type: "file", multiple: true, hidden: true });
   picker.onchange = () => { void importFiles(picker.files!).then(() => (picker.value = "")); };
@@ -143,7 +143,7 @@ export function createContent(o: Options) {
       b.onkeydown = (e) => e.key === "Enter" && (e.preventDefault(), open());
       b.draggable = true;
       b.ondragstart = (e) => e.dataTransfer!.setData(FILE_DRAG, f.id);
-      b.oncontextmenu = (e) => showMenu(e, [["開く", open], ...(["image", "audio"].includes(mediaType(f) ?? "") ? [["シーンに配置", () => o.place(f)] as [string, () => void]] : []), ["名前を変更", () => rename(f)], ["削除", () => remove(f)]]);
+      b.oncontextmenu = (e) => showMenu(e, [["開く", open], ...(["image", "audio", "model"].includes(mediaType(f) ?? "") ? [["シーンに配置", () => o.place(f)] as [string, () => void]] : []), ["名前を変更", () => rename(f)], ["削除", () => remove(f)]]);
       if (f.kind === "folder") dropInto(b, f.id);
       return b;
     }));
