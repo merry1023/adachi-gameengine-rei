@@ -1,3 +1,4 @@
+import { readBackup, supported } from "../core/backup";
 import { createProject, parseProject, type Project } from "../core/project";
 import { deleteProject, getProject, listProjects, saveProject } from "../core/storage";
 import { button, dialog, h } from "./dom";
@@ -58,7 +59,15 @@ export async function renderHome(root: HTMLElement) {
         h("p", {}, "ログインは今後対応します。今はプロジェクトがこのブラウザ内に保存されます。")))),
     h("main", { className: "home" },
       h("div", { className: "bar" }, h("h2", {}, "プロジェクト"),
-        button("ファイルを読み込む", () => file.click()), button("新規プロジェクト", create, "primary"), file),
+        button("ファイルを読み込む", () => file.click()),
+        ...(supported ? [button("フォルダから復元", async () => {
+          try {
+            await saveProject(parseProject(await readBackup()));
+            refresh();
+          } catch (error) {
+            if ((error as Error).name !== "AbortError") alert("復元できませんでした。project.jsonがあるプロジェクトのフォルダを選んでください。");
+          }
+        })] : []), button("新規プロジェクト", create, "primary"), file),
       projects.length
         ? h("ul", {}, ...projects.map(row))
         : h("p", { className: "empty" }, "まだプロジェクトがありません。「新規プロジェクト」から始めましょう。")));

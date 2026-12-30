@@ -160,49 +160,79 @@ export function applyObject(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile
   else material.color.set(image === undefined && o.type === "image" ? "#ff00ff" : o.color);
 }
 
-/** 素材を置いた音を、ミュートでないものだけループ再生する */
+/** 素材を置いた音を、ミュートでないものだけループ再生する。距離減衰する音は立体音響になる */
 export function createSounds() {
-  const playing = new Map<string, HTMLAudioElement>();
-  let falloff = new Set<string>();
-  const source = new THREE.Vector3();
+  interface Voice { data: string; spatial: boolean; panner?: PannerNode; stop(): void }
+  const playing = new Map<string, Voice>();
+  const context = new AudioContext();
+  const source = new THREE.Vector3(), forward = new THREE.Vector3(), up = new THREE.Vector3();
   let paused = false;
-  const resume = () => { if (!paused) for (const a of playing.values()) if (a.paused) a.play().catch(() => {}); };
+  const resume = () => { if (!paused && context.state === "suspended") context.resume().catch(() => {}); };
   // ブラウザが自動再生を止めた場合は、次の操作で鳴らす
   addEventListener("pointerdown", resume);
   addEventListener("keydown", resume);
+
+  const start = (data: string, spatial: boolean): Voice => {
+    const node = context.createBufferSource();
+    node.loop = true;
+    // 2以内で最大、30で聞こえなくなる
+    const panner = spatial ? new PannerNode(context, { panningModel: "HRTF", distanceModel: "linear", refDistance: 2, maxDistance: 30 }) : undefined;
+    if (panner) node.connect(panner).connect(context.destination);
+    else node.connect(context.destination);
+    let stopped = false;
+    fetch(data).then((r) => r.arrayBuffer()).then((b) => context.decodeAudioData(b)).then((buffer) => {
+      if (stopped) return;
+      node.buffer = buffer;
+      node.start();
+    }).catch((e) => console.warn("音を再生できませんでした", e));
+    return { data, spatial, panner, stop() { stopped = true; if (node.buffer) node.stop(); node.disconnect(); panner?.disconnect(); } };
+  };
+
   return {
     sync(objects: SceneObject[], files: ProjectFile[]) {
       const wanted = new Map(objects.flatMap((o) => {
         const data = o.type === "sound" && !o.muted && files.find((f) => f.id === o.asset)?.data;
-        return data ? [[o.id, data] as const] : [];
+        return data ? [[o.id, { data, spatial: !!o.falloff }] as const] : [];
       }));
-      for (const [id, a] of playing) if (wanted.get(id) !== a.src) { a.pause(); playing.delete(id); }
-      for (const [id, data] of wanted) if (!playing.has(id)) {
-        const a = new Audio(data);
-        a.loop = true;
-        playing.set(id, a);
+      for (const [id, v] of playing) {
+        const w = wanted.get(id);
+        if (w?.data !== v.data || w.spatial !== v.spatial) { v.stop(); playing.delete(id); }
       }
-      falloff = new Set(objects.filter((o) => o.falloff).map((o) => o.id));
-      for (const [id, a] of playing) if (!falloff.has(id)) a.volume = 1;
+      for (const [id, w] of wanted) if (!playing.has(id)) playing.set(id, start(w.data, w.spatial));
       resume();
     },
-    /** 距離減衰する音の音量を、聞く位置(カメラ)に合わせる。2以内で最大、30で聞こえなくなる */
-    update(listener: THREE.Vector3, meshOf: (id: string) => THREE.Object3D | undefined) {
-      for (const [id, a] of playing) {
-        const mesh = falloff.has(id) && meshOf(id);
-        if (mesh) a.volume = THREE.MathUtils.clamp((30 - listener.distanceTo(mesh.getWorldPosition(source))) / 28, 0, 1);
+    /** 聞く位置と向き(カメラ)に合わせて、左右や前後の聞こえ方を変える */
+    update(camera: THREE.Camera, meshOf: (id: string) => THREE.Object3D | undefined) {
+      const l = context.listener;
+      const p = camera.getWorldPosition(source);
+      camera.getWorldDirection(forward);
+      up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+      if (l.positionX) {
+        l.positionX.value = p.x; l.positionY.value = p.y; l.positionZ.value = p.z;
+        l.forwardX.value = forward.x; l.forwardY.value = forward.y; l.forwardZ.value = forward.z;
+        l.upX.value = up.x; l.upY.value = up.y; l.upZ.value = up.z;
+      } else { // Firefox向け
+        l.setPosition(p.x, p.y, p.z);
+        l.setOrientation(forward.x, forward.y, forward.z, up.x, up.y, up.z);
+      }
+      for (const [id, v] of playing) {
+        const mesh = v.panner && meshOf(id);
+        if (!mesh) continue;
+        const q = mesh.getWorldPosition(source);
+        v.panner!.positionX.value = q.x; v.panner!.positionY.value = q.y; v.panner!.positionZ.value = q.z;
       }
     },
     setPaused(value: boolean) {
       paused = value;
-      if (paused) playing.forEach((a) => a.pause());
+      if (paused) context.suspend().catch(() => {});
       else resume();
     },
     dispose() {
-      playing.forEach((a) => a.pause());
+      playing.forEach((v) => v.stop());
       playing.clear();
       removeEventListener("pointerdown", resume);
       removeEventListener("keydown", resume);
+      context.close().catch(() => {});
     },
   };
 }
