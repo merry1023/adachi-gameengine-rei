@@ -1,7 +1,8 @@
 export interface ProjectFile {
   id: string;
   name: string;
-  kind: "folder" | "js";
+  kind: "folder" | "js" | "asset";
+  data?: string; // インポートしたファイル(data URL)
   parent?: string;
   code?: string;
 }

@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import type { SceneObject, Vec3 } from "../core/scene";
 import { applyObject, createMesh } from "../runtime/shapes";
-import { button, dialog, h } from "./dom";
+import { dialog, h } from "./dom";
+import { createModal } from "./modal";
 
 const KEY_STORE = "egm-camera-keys";
 const ACTIONS = { forward: "前へ", back: "後ろへ", left: "左へ", right: "右へ", down: "下へ", up: "上へ" } as const;
@@ -43,21 +44,21 @@ export function createViewport(events: Events) {
   let keys = loadKeys();
   const held = new Set<string>();
   let active = false;
+  let objectMode = false;
 
   const meshes = new Map<string, THREE.Mesh>();
   const gizmo = new TransformControls(camera, canvas); // 自前のpointer処理より先に登録する
   scene.add(gizmo.getHelper());
   let gizmoUsed = false;
   gizmo.addEventListener("mouseDown", () => (gizmoUsed = true));
-  gizmo.addEventListener("mouseUp", () => {
-    const m = gizmo.object;
-    if (!m) return;
+  gizmo.addEventListener("mouseUp", () => gizmo.object && emit(gizmo.object));
+  const emit = (m: THREE.Object3D) => {
     const deg = (r: number) => +THREE.MathUtils.radToDeg(r).toFixed(3);
     events.onTransform(m.name, {
       position: m.position.toArray(), scale: m.scale.toArray(),
       rotation: [deg(m.rotation.x), deg(m.rotation.y), deg(m.rotation.z)],
     });
-  });
+  };
   const remove = (id: string, m: THREE.Mesh) => {
     if (gizmo.object === m) gizmo.detach();
     scene.remove(m);
@@ -78,7 +79,9 @@ export function createViewport(events: Events) {
     active = on;
     if (!on) held.clear();
     wrap.classList.toggle("active", on);
-    hint.textContent = on ? "キー操作中(Escで解除)" : "クリックでキー操作";
+    hint.textContent = objectMode
+      ? "オブジェクト操作(G:移動 R:回転 S:拡大縮小 / 1でカメラ)"
+      : on ? "カメラ操作中(Escで解除 / 2でオブジェクト操作)" : "クリックでキー操作(2でオブジェクト操作)";
   };
 
   const settings = async () => {
@@ -98,6 +101,10 @@ export function createViewport(events: Events) {
     const reset = h("input", { type: "checkbox" });
     if (!(await dialog("キー設定", "保存", ...rows, h("label", {}, "初期設定に戻す", reset)))) return;
     const result = reset.checked ? DEFAULT_KEYS : next;
+    if (Object.values(result).some((c) => c === "Digit1" || c === "Digit2")) {
+      alert("1と2はモード切り替えに使うため、設定できません。");
+      return;
+    }
     if (new Set(Object.values(result)).size < Object.keys(ACTIONS).length) {
       alert("同じキーが重複しているため、保存しませんでした。");
       return;
@@ -106,7 +113,15 @@ export function createViewport(events: Events) {
     try { localStorage.setItem(KEY_STORE, JSON.stringify(keys)); } catch { /* 保存できなくても今の画面では使える */ }
   };
 
-  const wrap = h("div", { className: "viewport" }, canvas, hint, button("キー設定", settings));
+  const info = h("p", { className: "info", role: "status" });
+  const wrap = h("div", { className: "viewport" }, canvas, hint, info);
+  const mouse = new THREE.Vector2();
+  const modal = createModal(camera, canvas, (text) => (info.textContent = text));
+  const finish = (ok: boolean) => {
+    const m = modal.end(ok);
+    gizmo.enabled = true;
+    if (m) emit(m);
+  };
   setActive(false);
 
   const abort = new AbortController();
@@ -157,9 +172,45 @@ export function createViewport(events: Events) {
   }, { signal, passive: false });
   canvas.addEventListener("blur", () => setActive(false), { signal });
 
+  addEventListener("pointermove", (e) => { mouse.set(e.clientX, e.clientY); modal.move(mouse); }, { signal });
+  addEventListener("pointerdown", (e) => {
+    if (!modal.active) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.button !== 1) finish(e.button === 0);
+  }, { signal, capture: true });
+  addEventListener("contextmenu", (e) => wrap.contains(e.target as Node) && e.preventDefault(), { signal });
+
   addEventListener("keydown", (e) => {
+    const t = e.target as HTMLElement;
+    if (!wrap.offsetParent || t.matches("input, textarea, select") || t.closest(".cm-editor") || document.querySelector("dialog[open]")) return;
+    if (modal.active) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.code === "Escape") finish(false);
+      else if (e.key === "Enter") finish(true);
+      else modal.key(e);
+      return;
+    }
+    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.code === "Digit1" || e.code === "Digit2") {
+        objectMode = e.code === "Digit2";
+        held.clear();
+        setActive(active);
+        return;
+      }
+      const kind = ({ KeyG: "g", KeyR: "r", KeyS: "s" } as const)[e.code as "KeyG"];
+      if (objectMode && kind) {
+        e.preventDefault();
+        if (gizmo.object) { gizmo.enabled = false; modal.start(gizmo.object, kind, mouse); }
+        return;
+      }
+    }
     if (e.code === "Space" && (hover || active)) { space = true; gizmo.enabled = false; e.preventDefault(); }
-    if (!active) return;
+    if (!active || objectMode) {
+      if (e.code === "Escape") setActive(false);
+      return;
+    }
     if (e.code === "Escape") return setActive(false);
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (Object.values(keys).includes(e.code)) { held.add(e.code); e.preventDefault(); }
@@ -196,7 +247,9 @@ export function createViewport(events: Events) {
   return {
     element: wrap,
     setMode: (mode: Mode) => gizmo.setMode(mode),
+    openKeySettings: settings,
     sync(objects: SceneObject[], selected?: string) {
+      finish(false);
       for (const [id, m] of meshes) if (!objects.some((o) => o.id === id)) remove(id, m);
       for (const o of objects) {
         let m = meshes.get(o.id);

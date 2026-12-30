@@ -1,6 +1,7 @@
 import { createProject, parseProject, type Project } from "../core/project";
 import { deleteProject, listProjects, saveProject } from "../core/storage";
 import { button, dialog, h } from "./dom";
+import { projectSettings } from "./settings";
 
 const field = (label: string, input: HTMLElement) => h("label", {}, label, input);
 
@@ -26,20 +27,6 @@ export async function renderHome(root: HTMLElement) {
     }
   };
 
-  const settings = async (p: Project) => {
-    const name = h("input", { required: true, value: p.name, maxLength: 60 });
-    const desc = h("textarea", { value: p.description, rows: 3 });
-    const size = (v: number) => h("input", { type: "number", min: "160", max: "7680", required: true, value: String(v) });
-    const w = size(p.screen.width), ht = size(p.screen.height);
-    const start = h("select", {}, ...p.levels.map((l) => h("option", { value: l.id }, l.name)));
-    start.value = p.startLevelId;
-    if (!(await dialog("プロジェクト設定", "保存", field("名前", name), field("説明", desc),
-      field("画面の幅", w), field("画面の高さ", ht), field("開始レベル", start)))) return;
-    await saveProject({ ...p, name: name.value.trim() || p.name, description: desc.value,
-      screen: { width: Number(w.value), height: Number(ht.value) }, startLevelId: start.value });
-    refresh();
-  };
-
   const download = (p: Project) => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(p)], { type: "application/json" }));
     h("a", { href: url, download: `${p.name.replace(/[\\/:*?"<>|]/g, "_")}.json` }).click();
@@ -50,7 +37,7 @@ export async function renderHome(root: HTMLElement) {
     h("a", { href: `#edit-${p.id}`, className: "title" }, p.name),
     h("p", {}, p.description || `更新 ${new Date(p.updatedAt).toLocaleString("ja-JP")}`),
     h("div", { className: "actions" },
-      button("設定", () => settings(p)),
+      button("設定", async () => { if (await projectSettings(p)) refresh(); }),
       button("複製", async () => {
         await saveProject({ ...structuredClone(p), id: crypto.randomUUID(), name: `${p.name} のコピー` });
         refresh();

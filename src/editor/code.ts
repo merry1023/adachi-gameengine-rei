@@ -1,25 +1,21 @@
 import { javascript } from "@codemirror/lang-javascript";
 import { basicSetup, EditorView } from "codemirror";
 import type { ProjectFile } from "../core/files";
-import { button, h } from "./dom";
+import { h } from "./dom";
 
-export function openCode(file: ProjectFile, usage: string, onChange: () => void) {
-  const host = h("div", { className: "code" });
-  const d = h("dialog", { className: "code-dialog" });
-  d.append(h("div", { className: "row" }, h("h2", {}, file.name), h("span", {}, `使用先: ${usage}`), button("閉じる", () => d.close())), host);
+export function createCodeView(file: ProjectFile, onChange: () => void) {
+  const element = h("div", { className: "code" });
   let timer = 0;
+  const flush = () => { if (timer) { clearTimeout(timer); timer = 0; onChange(); } };
   const view = new EditorView({
     doc: file.code ?? "",
-    parent: host,
+    parent: element,
     extensions: [basicSetup, javascript(), EditorView.updateListener.of((u) => {
       if (!u.docChanged) return;
       file.code = u.state.doc.toString();
       clearTimeout(timer);
-      timer = window.setTimeout(onChange, 400);
+      timer = window.setTimeout(flush, 400);
     })],
   });
-  d.onclose = () => { clearTimeout(timer); onChange(); view.destroy(); d.remove(); };
-  document.body.append(d);
-  d.showModal();
-  view.focus();
+  return { element, focus: () => view.focus(), destroy() { flush(); view.destroy(); element.remove(); } };
 }
