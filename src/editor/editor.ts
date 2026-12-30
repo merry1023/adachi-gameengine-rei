@@ -3,19 +3,21 @@ import type { Project } from "../core/project";
 import { saveProject } from "../core/storage";
 import { attachBox } from "./attach";
 import { createCodeView } from "./code";
-import { createMenubar } from "./menubar";
+import { createMenubar, type MenuItem } from "./menubar";
 import { projectSettings } from "./settings";
 import { createContent, loadTileView, type TileView } from "./content";
 import { createPreview } from "./preview";
-import { mediaType, uniqueName } from "../core/files";
-import { button, dialog, h } from "./dom";
+import { mediaType, uniqueName, type ProjectFile } from "../core/files";
+import { createSounds, mergeObjects } from "../runtime/shapes";
+import { ELEMENTS, type ElementKind } from "./polyedit";
+import { button, createPopup, dialog, h } from "./dom";
 import { play } from "./play";
 import { createViewport, type Mode } from "./viewport";
 
 export function createEditor(project: Project) {
   const level = project.levels.find((l) => l.id === project.startLevelId)!;
   let objects = level.objects.filter(isSceneObject);
-  let selected: string | undefined;
+  let selected: string[] = [];
   const past: string[] = [], future: string[] = [];
   const status = h("span", { role: "status" });
 
@@ -36,7 +38,7 @@ export function createEditor(project: Project) {
   const usage = (id: string) => [
     ...(project.globalScripts?.includes(id) ? ["ゲーム全体"] : []),
     ...project.levels.filter((l) => l.scripts?.includes(id)).map((l) => l.name),
-    ...project.levels.flatMap((l) => l.objects.filter(isSceneObject).filter((x) => x.scripts?.includes(id)).map((x) => x.name)),
+    ...project.levels.flatMap((l) => l.objects.filter(isSceneObject).filter((x) => x.scripts?.includes(id) || x.asset === id).map((x) => x.name)),
   ].join("、") || "なし";
 
   const save = () => {
@@ -66,46 +68,169 @@ export function createEditor(project: Project) {
     render();
   };
 
-  const select = (id?: string) => { selected = id; render(); };
-  const add = (type: Shape) => {
-    const o = createObject(type);
-    const n = objects.filter((x) => x.type === type).length;
-    if (n) o.name += ` ${n + 1}`;
-    commit([...objects, o], o.id);
+  const chosen = () => objects.filter((o) => selected.includes(o.id));
+  /** グループの一員を選んだら、全員を対象にする */
+  const withGroup = (ids: string[]) => {
+    const groups = new Set(objects.filter((o) => o.group && ids.includes(o.id)).map((o) => o.group));
+    return objects.filter((o) => ids.includes(o.id) || (o.group && groups.has(o.group))).map((o) => o.id);
   };
-  const remove = () => selected && commit(objects.filter((o) => o.id !== selected), undefined);
+  const select = (ids: string[]) => { selected = ids; render(); };
+  /** additive(Shift)なら、選択済みは外し、未選択は足す */
+  const pick = (ids: string[], additive: boolean, toggle: boolean) => {
+    if (!additive) return select(ids);
+    if (toggle && ids.every((id) => selected.includes(id))) return select(selected.filter((id) => !ids.includes(id)));
+    select([...new Set([...selected, ...ids])]);
+  };
+  const numbered = (o: SceneObject) => {
+    let name = o.name;
+    for (let n = 2; objects.some((x) => x.name === name); n++) name = `${o.name} ${n}`;
+    o.name = name;
+    return o;
+  };
+  const add = (type: Shape) => {
+    const o = numbered(createObject(type));
+    commit([...objects, o], [o.id]);
+  };
+  const remove = () => selected.length && commit(objects.filter((o) => !selected.includes(o.id)), []);
   const duplicate = () => {
-    const src = objects.find((o) => o.id === selected);
-    if (!src) return;
-    const copy = structuredClone(src);
-    copy.id = crypto.randomUUID();
-    copy.name += " のコピー";
-    copy.position[0] += 1;
-    commit([...objects, copy], copy.id);
+    const groups = new Map<string, string>();
+    const copies = chosen().map((src) => {
+      const copy = structuredClone(src);
+      copy.id = crypto.randomUUID();
+      copy.name += " のコピー";
+      copy.position[0] += 1;
+      if (copy.group) {
+        if (!groups.has(copy.group)) groups.set(copy.group, crypto.randomUUID());
+        copy.group = groups.get(copy.group);
+      }
+      return copy;
+    });
+    if (copies.length) commit([...objects, ...copies], copies.map((o) => o.id));
+  };
+  const setGroup = (group?: string) => {
+    // 解除はグループ全体が対象
+    const ids = group ? selected : withGroup(selected);
+    commit(objects.map((o) => (ids.includes(o.id) ? { ...o, group } : o)));
+  };
+  const mergeable = () => chosen().length > 1 && chosen().every((o) => o.type !== "image" && o.type !== "sound");
+  const merge = () => {
+    const parts = chosen();
+    const merged: SceneObject = {
+      id: crypto.randomUUID(), name: `${parts[0].name} (結合)`, type: "mesh", rotation: [0, 0, 0], scale: [1, 1, 1],
+      ...mergeObjects(parts), scripts: [...new Set(parts.flatMap((o) => o.scripts ?? []))],
+    };
+    commit([...objects.filter((o) => !selected.includes(o.id)), merged], [merged.id]);
+  };
+  const toggleMute = () => {
+    const muted = !chosen().filter((o) => o.type === "sound").every((o) => o.muted);
+    commit(objects.map((o) => (selected.includes(o.id) && o.type === "sound" ? { ...o, muted } : o)));
   };
 
-  const viewport = createViewport({ onSelect: select, onTransform: patch });
+  const sounds = createSounds();
+  /** 画像は平面、音は環境音としてシーンに置く */
+  const place = async (id: string, position?: Vec3) => {
+    const file = files.find((f) => f.id === id);
+    const media = file && mediaType(file);
+    if (!file?.data || (media !== "image" && media !== "audio")) return;
+    const base = { ...createObject("plane"), name: file.name, asset: file.id, color: "#ffffff" };
+    const [x, , z] = position ?? [0, 0, 0];
+    let o: SceneObject;
+    if (media === "audio") o = { ...base, type: "sound", position: [x, 0.5, z] };
+    else {
+      const image = new Image();
+      image.src = file.data;
+      try { await image.decode(); } catch { return void alert("この画像は読み込めませんでした。"); }
+      const w = image.naturalWidth || 1, ht = image.naturalHeight || 1;
+      const unit = 2 / Math.max(w, ht); // 長い辺を2にする
+      const size = (v: number) => +(v * unit).toFixed(3) || 0.01;
+      o = { ...base, type: "image", position: [x, size(ht) / 2, z], scale: [size(w), size(ht), 1] };
+    }
+    show();
+    o = numbered(o);
+    commit([...objects, o], [o.id]);
+  };
+
+  const popup = createPopup();
+  const objectMenu = (x: number, y: number) => {
+    const list = chosen();
+    if (viewport.editing) return popup.open(x, y, [
+      ...(Object.entries(ELEMENTS) as [ElementKind, string][]).map(([k, label]): MenuItem => [`${label}を選択`, () => viewport.setElement(k)]),
+      ["押し出し (E)", viewport.extrude], ["ポリゴン編集を終了", viewport.stopEdit],
+    ]);
+    if (!list.length) return;
+    const items: MenuItem[] = [];
+    if (list.length > 1) items.push(["グループ化", () => setGroup(crypto.randomUUID())], ["1つのオブジェクトに結合", mergeable() ? merge : undefined]);
+    if (list.some((o) => o.group)) items.push(["グループ解除", () => setGroup(undefined)]);
+    // 画像・音(インポートしたファイル)は編集できない
+    if (list.length === 1) items.push(["ポリゴン編集", list[0].type !== "image" && list[0].type !== "sound" ? () => { show(); viewport.startEdit(list[0].id); } : undefined]);
+    const audio = list.filter((o) => o.type === "sound");
+    if (audio.length) items.push([audio.every((o) => o.muted) ? "ミュート解除" : "ミュート", toggleMute]);
+    items.push(["複製", duplicate], ["削除", remove]);
+    popup.open(x, y, items);
+  };
+  const context = (id: string | undefined, x: number, y: number) => {
+    if (id && !selected.includes(id)) select(withGroup([id]));
+    objectMenu(x, y);
+  };
+
+  const viewport = createViewport({
+    onPick: (id, additive) => pick(id ? withGroup([id]) : [], additive, true),
+    onBox: (ids, additive) => pick(withGroup(ids), additive, false),
+    onTransform: (changes) => commit(objects.map((o) => ({ ...o, ...changes.find((c) => c.id === o.id) }))),
+    onGeometry: (id, geometry) => patch(id, { geometry }),
+    onEditChange: () => { renderToolbar(); renderInspector(); },
+    onContext: context,
+    onDropFile: (id, position) => void place(id, position),
+  });
 
   const adder = h("select", { ariaLabel: "図形を追加" }, h("option", { value: "" }, "＋ 図形を追加"),
     ...Object.entries(SHAPES).map(([value, label]) => h("option", { value }, label)));
   adder.onchange = () => { add(adder.value as Shape); adder.value = ""; };
 
-  const startPlay = () => play(structuredClone({ objects, files: files.filter((f) => f.kind === "js"),
-    levelScripts: level.scripts ?? [], globalScripts: project.globalScripts ?? [] }), project.screen);
-  const toolbar = h("div", { className: "toolbar" },
-    ...(["translate", "rotate", "scale"] as Mode[]).map((m, i) =>
-      button(["移動", "回転", "拡大"][i] + "ハンドル", () => viewport.setMode(m))), status);
+  const startPlay = () => {
+    const used = new Set(objects.map((o) => o.asset));
+    sounds.setPaused(true);
+    play(structuredClone({ objects, files: files.filter((f) => f.kind === "js" || used.has(f.id)),
+      levelScripts: level.scripts ?? [], globalScripts: project.globalScripts ?? [] }), project.screen,
+      () => sounds.setPaused(!!current));
+  };
+  const toolbar = h("div", { className: "toolbar" });
+  function renderToolbar() {
+    const edit = viewport.editing ? [
+      ...(Object.entries(ELEMENTS) as [ElementKind, string][]).map(([k, label]) => {
+        const b = button(label, () => viewport.setElement(k));
+        b.ariaPressed = String(viewport.elementKind === k);
+        return b;
+      }),
+      button("押し出し", viewport.extrude), button("編集を終了", viewport.stopEdit, "primary"),
+    ] : [];
+    toolbar.replaceChildren(...([["translate", "移動"], ["rotate", "回転"], ["scale", "拡大"]] as [Mode, string][])
+      .map(([m, label]) => button(label + "ハンドル", () => viewport.setMode(m))), ...edit, status);
+  }
   const list = h("ul");
   const inspector = h("aside");
 
-  function renderInspector(o?: SceneObject) {
-    if (!o) return inspector.replaceChildren(h("p", {}, "オブジェクトを選ぶと、ここで編集できます。"),
+  function renderInspector() {
+    const many = chosen();
+    if (viewport.editing) return inspector.replaceChildren(h("h3", {}, "ポリゴン編集中"),
+      h("p", {}, "面・辺・頂点を選んで、G/R/S やハンドルで変形します。E で押し出します。"), button("編集を終了", viewport.stopEdit));
+    if (!many.length) return inspector.replaceChildren(h("p", {}, "オブジェクトを選ぶと、ここで編集できます。"),
       attachBox(`レベル「${level.name}」`, level.scripts ?? [], files, (ids) => setShared("level", ids)),
       attachBox("ゲーム全体", project.globalScripts ?? [], files, (ids) => setShared("global", ids)));
+    const actions = h("div", { className: "row" }, button("複製", duplicate), button("削除", remove, "danger"));
+    if (many.length > 1) {
+      const join = button("1つに結合", merge);
+      join.disabled = !mergeable();
+      return inspector.replaceChildren(h("h3", {}, `${many.length}個を選択中`),
+        h("div", { className: "row" }, button("グループ化", () => setGroup(crypto.randomUUID())), join), actions);
+    }
+    const o = many[0];
     const name = h("input", { value: o.name, maxLength: 60 });
     name.onchange = () => patch(o.id, { name: name.value.trim() || o.name });
     const color = h("input", { type: "color", value: o.color });
-    color.onchange = () => patch(o.id, { color: color.value });
+    // 色を選んだら、結合で付いた面ごとの色は消して全体をその色にする
+    color.onchange = () => patch(o.id, { color: color.value, ...(o.geometry?.c && { geometry: { v: o.geometry.v, f: o.geometry.f } }) });
+    const muted = h("input", { type: "checkbox", checked: !!o.muted, onchange: toggleMute });
     const vector = (key: "position" | "rotation" | "scale", label: string) =>
       h("fieldset", {}, h("legend", {}, label), ...["X", "Y", "Z"].map((axis, i) => {
         const input = h("input", { type: "number", step: key === "rotation" ? "15" : "0.1", value: String(+o[key][i].toFixed(3)) });
@@ -119,21 +244,40 @@ export function createEditor(project: Project) {
         };
         return h("label", {}, axis, input);
       }));
-    inspector.replaceChildren(h("label", {}, "名前", name), vector("position", "位置"),
-      vector("rotation", "回転(度)"), vector("scale", "拡大率"), h("label", {}, "色", color),
-      attachBox("スクリプト", o.scripts ?? [], files, (scripts) => patch(o.id, { scripts })),
-      h("div", { className: "row" }, button("複製", duplicate), button("削除", remove, "danger")));
+    inspector.replaceChildren(h("label", {}, "名前", name),
+      ...(o.type === "sound" ? [vector("position", "位置"), h("label", { className: "check" }, muted, "ミュート")]
+        : [vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率"), h("label", {}, "色", color)]),
+      attachBox("スクリプト", o.scripts ?? [], files, (scripts) => patch(o.id, { scripts })), actions);
+  }
+
+  function renderList() {
+    const item = (o: SceneObject) => {
+      const b = button(o.name, () => {});
+      b.onclick = (e) => pick([o.id], e.shiftKey, true);
+      b.oncontextmenu = (e) => { e.preventDefault(); context(o.id, e.clientX, e.clientY); };
+      b.ariaPressed = String(selected.includes(o.id));
+      return h("li", {}, b);
+    };
+    const groups = new Map<string, SceneObject[]>();
+    for (const o of objects) if (o.group) groups.set(o.group, [...(groups.get(o.group) ?? []), o]);
+    // 1個だけ残ったグループは表示しない
+    for (const [key, members] of groups) if (members.length < 2) groups.delete(key);
+    list.replaceChildren(...[...groups.values()].map((members, i) => {
+      const ids = members.map((o) => o.id);
+      const head = button(`📦 グループ${i + 1}`, () => {});
+      head.onclick = (e) => pick(ids, e.shiftKey, true);
+      head.oncontextmenu = (e) => { e.preventDefault(); select(ids); objectMenu(e.clientX, e.clientY); };
+      return h("li", {}, head, h("ul", { className: "children" }, ...members.map(item)));
+    }), ...objects.filter((o) => !groups.has(o.group!)).map(item));
   }
 
   function render() {
-    if (!objects.some((o) => o.id === selected)) selected = undefined;
-    viewport.sync(objects, selected);
-    list.replaceChildren(...objects.map((o) => {
-      const b = button(o.name, () => select(o.id));
-      b.ariaPressed = String(o.id === selected);
-      return h("li", {}, b);
-    }));
-    renderInspector(objects.find((o) => o.id === selected));
+    selected = selected.filter((id) => objects.some((o) => o.id === id));
+    viewport.sync(objects, selected, files);
+    sounds.sync(objects, files);
+    renderList();
+    renderToolbar();
+    renderInspector();
   }
 
   // タブ: シーンと開いているファイル(コード・素材)
@@ -145,6 +289,8 @@ export function createEditor(project: Project) {
   let current: string | undefined;
   const show = (id?: string) => {
     current = id;
+    sounds.setPaused(!!id);
+    if (id) viewport.stopEdit();
     scenePane.hidden = !!id;
     codePane.hidden = !id;
     for (const [key, view] of open) {
@@ -175,7 +321,8 @@ export function createEditor(project: Project) {
   }
   const content = createContent({
     files: () => files, usage,
-    save: () => { save(); renderTabs(); },
+    save: () => { save(); renderTabs(); render(); },
+    place: (f: ProjectFile) => void place(f.id),
     removed: () => {
       for (const id of [...open.keys()]) if (!files.some((f) => f.id === id)) void close(id, true);
       save();
@@ -207,6 +354,8 @@ export function createEditor(project: Project) {
     if (scenePane.hidden || t.closest(".cm-editor")) return;
     if (t.matches("input, textarea, select") || document.querySelector("dialog[open]")) return;
     const mod = e.ctrlKey || e.metaKey;
+    // ポリゴン編集中はオブジェクトの複製・削除をしない
+    if (viewport.editing && (e.code === "Delete" || e.code === "Backspace" || (mod && e.code === "KeyD"))) return e.preventDefault();
     if (mod && e.code === "KeyZ") travel(e.shiftKey ? future : past, e.shiftKey ? past : future);
     else if (mod && e.code === "KeyY") travel(future, past);
     else if (mod && e.code === "KeyD") duplicate();
@@ -221,6 +370,8 @@ export function createEditor(project: Project) {
     [`${el.hidden ? "　" : "✓"} ${label}`, () => { el.hidden = !el.hidden; element.classList.toggle(`no-${key}`, el.hidden); }];
   const help = () => dialog("操作一覧", "閉じる", ...[
     "1: カメラ操作 / 2: オブジェクト操作",
+    "ドラッグで四角選択 / Shift+クリックで複数選択 / 右クリックでメニュー",
+    "ポリゴン編集: 3 頂点 / 4 辺 / 5 面 / E 押し出し / Tab・Esc 終了",
     "G 移動 / R 回転 / S 拡大縮小 → X・Y・Zで軸(Yが上) → 数値(-可)",
     "クリック・Enterで確定 / Esc・右クリックで取消",
     "カメラ: ホイール押し込みドラッグで回転、Shift併用で移動",
@@ -235,7 +386,7 @@ export function createEditor(project: Project) {
   const menubar = createMenubar([
     ["ファイル", () => [["ホームへ戻る", () => { location.hash = ""; }]]],
     ["編集", () => [["元に戻す", () => travel(past, future)], ["やり直し", () => travel(future, past)],
-      ["複製", selected ? duplicate : undefined], ["削除", selected ? remove : undefined]]],
+      ["複製", selected.length && !viewport.editing ? duplicate : undefined], ["削除", selected.length && !viewport.editing ? remove : undefined]]],
     ["プロジェクト設定", () => [["設定を開く", async () => { if (await projectSettings(project)) document.querySelector("h1")!.textContent = project.name; }]]],
     ["UI", () => [["UIエディタ(準備中)"]]],
     ["ウィンドウレイアウト", () => [shown("オブジェクト一覧", nav, "nav"), shown("インスペクタ", inspector, "aside"),
@@ -245,11 +396,11 @@ export function createEditor(project: Project) {
     ["環境設定", () => [["表示設定", () => void displaySettings()], ["キー設定", viewport.openKeySettings], ["操作一覧", () => void help()]]],
   ], abort.signal);
   menubar.append(button("▶ 再生", startPlay, "primary"));
-  const element = h("div", { className: "editor" }, menubar,
+  const element = h("div", { className: "editor" }, popup.element, menubar,
     nav, h("section", {}, tabs, scenePane, codePane), inspector, content.element);
   render();
   content.render();
   renderTabs();
 
-  return { element, unsaved: () => [...open.values()].some((v) => v.unsaved?.()), dispose() { abort.abort(); open.forEach((v) => v.destroy()); content.dispose(); viewport.dispose(); } };
+  return { element, unsaved: () => [...open.values()].some((v) => v.unsaved?.()), dispose() { abort.abort(); open.forEach((v) => v.destroy()); content.dispose(); popup.dispose(); sounds.dispose(); viewport.dispose(); } };
 }

@@ -23,3 +23,30 @@ export function dialog(title: string, ok: string, ...body: Node[]): Promise<bool
     d.showModal();
   });
 }
+
+/** 右クリックメニュー。runがない項目は押せない */
+export function createPopup() {
+  const element = h("div", { className: "menu popup", hidden: true });
+  const close = (e: Event) => {
+    if (e instanceof KeyboardEvent ? e.code === "Escape" : !element.contains(e.target as Node)) element.hidden = true;
+  };
+  addEventListener("pointerdown", close, true);
+  addEventListener("keydown", close);
+  return {
+    element,
+    open(x: number, y: number, items: [string, (() => void)?][]) {
+      element.replaceChildren(...items.map(([label, run]) => {
+        const b = button(label, () => { element.hidden = true; run?.(); });
+        b.disabled = !run;
+        return b;
+      }));
+      element.hidden = false;
+      element.style.left = `${Math.max(0, Math.min(x, innerWidth - element.offsetWidth - 4))}px`;
+      element.style.top = `${Math.max(0, Math.min(y, innerHeight - element.offsetHeight - 4))}px`;
+    },
+    dispose() {
+      removeEventListener("pointerdown", close, true);
+      removeEventListener("keydown", close);
+    },
+  };
+}

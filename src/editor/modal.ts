@@ -5,9 +5,9 @@ type Kind = "g" | "r" | "s";
 type Axis = 0 | 1 | 2;
 const LABEL = { g: "移動", r: "回転", s: "拡大縮小" };
 
-export function createModal(camera: THREE.PerspectiveCamera, canvas: HTMLElement, info: (text: string) => void) {
+export function createModal(camera: THREE.PerspectiveCamera, canvas: HTMLElement, info: (text: string) => void, onChange: () => void) {
   let state: {
-    mesh: THREE.Object3D; kind: Kind; axis?: Axis; typed: string;
+    mesh: THREE.Object3D; kind: Kind; axis?: Axis; dir?: THREE.Vector3; typed: string;
     from: THREE.Vector2; to: THREE.Vector2;
     position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3;
   } | undefined;
@@ -23,9 +23,10 @@ export function createModal(camera: THREE.PerspectiveCamera, canvas: HTMLElement
     mesh.position.copy(position);
     mesh.quaternion.copy(state.quaternion);
     mesh.scale.copy(state.scale);
-    const n = axis !== undefined && typed !== "" ? Number(typed) : NaN;
+    const n = (axis !== undefined || state.dir) && typed !== "" ? Number(typed) : NaN;
     const num = Number.isFinite(n) ? n : typed === "-" ? 0 : undefined;
-    const unit = axis === undefined ? undefined : new THREE.Vector3().setComponent(axis, 1);
+    // 押し出し中は軸を指定しない限り面の向きに沿って動かす
+    const unit = axis !== undefined ? new THREE.Vector3().setComponent(axis, 1) : kind === "g" ? state.dir : undefined;
     const center = toScreen(position);
     if (kind === "g") {
       // 1ピクセルがワールドで何単位か
@@ -34,7 +35,9 @@ export function createModal(camera: THREE.PerspectiveCamera, canvas: HTMLElement
       const d = to.clone().sub(from);
       if (unit) {
         const axisScreen = toScreen(position.clone().add(unit)).sub(center);
-        const amount = num ?? d.dot(axisScreen) / Math.max(axisScreen.lengthSq(), 1);
+        // 軸がカメラの方を向いているときは上下の動きを使う
+        const depth2 = position.distanceTo(camera.position) * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+        const amount = num ?? (axisScreen.length() < 8 ? -d.y * depth2 / canvas.clientHeight : d.dot(axisScreen) / axisScreen.lengthSq());
         mesh.position.addScaledVector(unit, amount);
       } else {
         mesh.position.addScaledVector(new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0), d.x * perPixel);
@@ -52,14 +55,15 @@ export function createModal(camera: THREE.PerspectiveCamera, canvas: HTMLElement
       if (axis === undefined) mesh.scale.multiplyScalar(factor || 0.01);
       else mesh.scale.setComponent(axis, state.scale.getComponent(axis) * factor || 0.01);
     }
+    onChange();
     info(`${LABEL[kind]} ${axis === undefined ? "" : "XYZ"[axis] + "軸"} ${typed}(クリック/Enterで確定、Esc/右クリックで取消)`);
   }
 
   return {
     get active() { return !!state; },
-    start(mesh: THREE.Object3D, kind: Kind, mouse: THREE.Vector2) {
+    start(mesh: THREE.Object3D, kind: Kind, mouse: THREE.Vector2, dir?: THREE.Vector3) {
       state = {
-        mesh, kind, typed: "", from: mouse.clone(), to: mouse.clone(),
+        mesh, kind, dir, typed: "", from: mouse.clone(), to: mouse.clone(),
         position: mesh.position.clone(), quaternion: mesh.quaternion.clone(), scale: mesh.scale.clone(),
       };
       apply();
@@ -70,8 +74,8 @@ export function createModal(camera: THREE.PerspectiveCamera, canvas: HTMLElement
       const axis = ["KeyX", "KeyY", "KeyZ"].indexOf(e.code);
       if (axis >= 0) state.axis = axis as Axis;
       else if (e.key === "Backspace") state.typed = state.typed.slice(0, -1);
-      else if (state.axis !== undefined && e.key === "-") state.typed = state.typed.startsWith("-") ? state.typed.slice(1) : "-" + state.typed;
-      else if (state.axis !== undefined && /^[\d.]$/.test(e.key)) state.typed += e.key;
+      else if ((state.axis !== undefined || state.dir) && e.key === "-") state.typed = state.typed.startsWith("-") ? state.typed.slice(1) : "-" + state.typed;
+      else if ((state.axis !== undefined || state.dir) && /^[\d.]$/.test(e.key)) state.typed += e.key;
       apply();
     },
     /** 確定ならそのmeshを返す。取消なら元に戻す */
@@ -80,6 +84,7 @@ export function createModal(camera: THREE.PerspectiveCamera, canvas: HTMLElement
       const { mesh, position, quaternion, scale } = state;
       if (!ok) { mesh.position.copy(position); mesh.quaternion.copy(quaternion); mesh.scale.copy(scale); }
       state = undefined;
+      onChange();
       info("");
       return ok ? mesh : undefined;
     },
