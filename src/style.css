@@ -49,3 +49,7 @@ h3 { font-size:14px; margin:16px 0 4px; }
 .drop { border:2px dashed var(--line); border-radius:4px; padding:8px; display:grid; gap:6px; font-size:13px; }
 .code-dialog { width:min(900px,94vw); } .code { height:65vh; border:1px solid var(--line); background:#fff; color:#1c2430; }
 .code .cm-editor { height:100%; }
+.play-dialog { width:96vw; max-width:96vw; }
+.play-dialog iframe { display:block; margin:8px auto; border:0; }
+.console { height:14vh; overflow:auto; margin:0; padding:4px 8px; list-style:none; border:1px solid var(--line); font:13px/1.5 monospace; }
+.console li { display:block; padding:0; border:0; white-space:pre-wrap; }

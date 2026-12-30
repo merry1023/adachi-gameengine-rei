@@ -4,8 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
+    "dev": "vite build -c vite.runtime.config.ts && vite",
+    "build": "tsc && vite build -c vite.runtime.config.ts && vite build",
     "preview": "vite preview"
   },
   "devDependencies": {
