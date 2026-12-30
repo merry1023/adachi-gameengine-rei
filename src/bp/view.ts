@@ -3,7 +3,7 @@ import * as Blockly from "blockly/core";
 import type { ProjectFile } from "../core/files";
 import { button, dialog, h } from "../editor/dom";
 import { createAddMenu } from "./addmenu";
-import { catalog } from "./catalog";
+import { catalog, type Assets } from "./catalog";
 import "./blocks";
 
 // 変数名の入力は、ブラウザ標準の入力欄ではなくエディタのダイアログを使う
@@ -19,9 +19,9 @@ const DARK = Blockly.Theme.defineTheme("egm-dark", {
   componentStyles: { workspaceBackgroundColour: "#1b2028", scrollbarColour: "#414b5a" },
 });
 
-export function createBpView(element: HTMLElement, file: ProjectFile, onChange: () => void, onCompile: () => void) {
+export function createBpView(element: HTMLElement, file: ProjectFile, onChange: () => void, onCompile: () => void, assets: () => Assets) {
   const stage = h("div", { className: "bp-stage" });
-  const menu = createAddMenu(() => catalog(ws), (entry, x, y) => {
+  const menu = createAddMenu(() => catalog(ws, assets()), (entry, x, y) => {
     if ("action" in entry) return entry.action();
     if (!("block" in entry)) return;
     Blockly.Events.setGroup(true);

@@ -1,3 +1,4 @@
+import { blockContextMenu } from "./editor/windows";
 import { getProject } from "./core/storage";
 import { h } from "./editor/dom";
 import { renderHome } from "./editor/home";
@@ -39,3 +40,5 @@ async function route() {
 
 addEventListener("hashchange", route);
 route();
+
+blockContextMenu();
