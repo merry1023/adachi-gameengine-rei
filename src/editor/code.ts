@@ -1,5 +1,6 @@
 import { javascript } from "@codemirror/lang-javascript";
 import { basicSetup, EditorView } from "codemirror";
+import { codeTheme, watchCode } from "./codestyle";
 import { h } from "./dom";
 
 /** onInputは入力のたび、onSaveは少し手が止まったときに呼ぶ */
@@ -17,7 +18,7 @@ export function createCodeView(text: string, onInput: (text: string) => void, on
   const view = new EditorView({
     doc: text,
     parent: element,
-    extensions: [basicSetup, js ? javascript() : EditorView.lineWrapping, EditorView.updateListener.of((u) => {
+    extensions: [basicSetup, codeTheme(), js ? javascript() : EditorView.lineWrapping, EditorView.updateListener.of((u) => {
       if (!u.docChanged) return;
       pending = u.state.doc.toString();
       if (js) onInput(pending); // 再生にすぐ反映する
@@ -25,5 +26,6 @@ export function createCodeView(text: string, onInput: (text: string) => void, on
       timer = window.setTimeout(flush, 400);
     })],
   });
-  return { element, focus: () => view.focus(), destroy() { flush(); view.destroy(); element.remove(); } };
+  const unwatch = watchCode(view);
+  return { element, focus: () => view.focus(), destroy() { flush(); unwatch(); view.destroy(); element.remove(); } };
 }
