@@ -1,7 +1,7 @@
 import type { GameData } from "../runtime/player";
 import { button, h } from "./dom";
 
-export function play(data: GameData, screen: { width: number; height: number }, onClose: () => void) {
+export function play(data: GameData, screen: { width: number; height: number }, onClose: () => void, onLog: (text: string, error: boolean) => void) {
   const frame = h("iframe", { title: "ゲーム画面" });
   frame.setAttribute("sandbox", "allow-scripts"); // allow-same-originは付けない
   frame.allow = "autoplay"; // 環境音を鳴らす
@@ -20,6 +20,7 @@ export function play(data: GameData, screen: { width: number; height: number }, 
     if (egm === "ready") { frame.contentWindow!.postMessage({ egmData: data }, "*"); frame.focus(); }
     else if (egm === "log" || egm === "error") {
       log.append(h("li", { className: egm === "error" ? "danger" : "" }, String(text)));
+      onLog(String(text), egm === "error");
       if (log.children.length > 200) log.firstChild!.remove();
       log.scrollTop = log.scrollHeight;
     }

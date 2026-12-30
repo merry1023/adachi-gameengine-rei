@@ -1,3 +1,4 @@
+import { createLogView } from "./logview";
 import { mediaType, TEMPLATE, uniqueName, type ProjectFile } from "../core/files";
 import { button, dialog, h } from "./dom";
 import { listenAll } from "./windows";
@@ -160,8 +161,22 @@ export function createContent(o: Options) {
   grid.classList.toggle("below", loadTileView() === "below");
 
   grid.oncontextmenu = (e) => showMenu(e, newItems);
-  const element = h("div", { className: "content" },
-    h("div", { className: "toolbar" }, button("＋", () => {}), button("インポート", () => picker.click()), path, search), grid, menu, picker);
+  const files = h("div", { className: "content-files" },
+    h("div", { className: "toolbar" }, button("＋", () => {}), button("インポート", () => picker.click()), path, search), grid);
+  const logs = createLogView((text) => {
+    const f = o.files().find((x) => (x.kind === "js" || x.kind === "bp") && (text.startsWith(`${x.name} (`) || text.startsWith(`${x.name}:`)));
+    if (f) o.open(f);
+  });
+  const select = (log: boolean) => {
+    files.hidden = log;
+    logs.element.hidden = !log;
+    filesTab.classList.toggle("primary", !log);
+    logTab.classList.toggle("primary", log);
+  };
+  const filesTab = button("コンテンツ", () => select(false));
+  const logTab = button("ログ", () => select(true));
+  const element = h("div", { className: "content" }, h("div", { className: "tabs" }, filesTab, logTab), files, logs.element, menu, picker);
+  select(false);
   element.ondragover = (e) => e.dataTransfer?.types.includes("Files") && e.preventDefault();
   element.ondrop = (e) => {
     if (!e.dataTransfer?.files.length) return;
@@ -174,5 +189,5 @@ export function createContent(o: Options) {
   element.onkeydown = (e) => e.stopPropagation(); // Deleteなどでオブジェクトが消えないように
   const abort = new AbortController();
   listenAll("pointerdown", (e) => { if (!menu.contains(e.target as Node)) menu.hidden = true; }, { signal: abort.signal });
-  return { element, render, setView, dispose: () => abort.abort() };
+  return { element, render, setView, log: logs.add, dispose: () => abort.abort() };
 }
