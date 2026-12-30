@@ -113,6 +113,8 @@ export function applyObject(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile
       : o.type === "image" ? new THREE.PlaneGeometry(1, 1)
       : o.type === "model" ? mesh.geometry
       : o.type === "sound" ? new THREE.PlaneGeometry(0.6, 0.6)
+      // 尖った側が本体、広い側が写す方向(-Z)
+      : o.type === "camera" ? new THREE.ConeGeometry(0.4, 0.6, 4).rotateY(Math.PI / 4).rotateX(Math.PI / 2)
       : GEOMETRY[o.type as Shape]();
     mesh.userData.geometry = o.geometry;
   }
@@ -147,6 +149,9 @@ export function applyObject(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile
       mesh.material = new THREE.MeshBasicMaterial({ map: editor ? speakerTexture(!!o.muted) : null, transparent: true, depthTest: false, depthWrite: false, visible: editor });
       mesh.renderOrder = 1; // 他の物体に隠れないようにする
       mesh.onBeforeRender = (_r, _s, camera) => { mesh.quaternion.copy(camera.quaternion); mesh.updateMatrixWorld(); };
+    } else if (o.type === "camera") {
+      // ゲーム中は見えない
+      mesh.material = new THREE.MeshBasicMaterial({ wireframe: true, visible: editor });
     } else {
       mesh.material = new THREE.MeshStandardMaterial({
         vertexColors: !!o.geometry?.c,

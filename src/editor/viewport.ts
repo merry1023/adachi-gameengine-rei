@@ -280,7 +280,7 @@ export function createViewport(events: Events) {
 
   function startEdit(id: string) {
     const o = objects.find((x) => x.id === id), mesh = meshes.get(id);
-    if (!o || !mesh || o.type === "image" || o.type === "sound" || o.type === "model") return;
+    if (!o || !mesh || o.type === "image" || o.type === "sound" || o.type === "model" || o.type === "camera") return;
     finish(false);
     editId = id;
     objectMode = true;

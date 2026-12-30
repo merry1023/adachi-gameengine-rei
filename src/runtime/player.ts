@@ -34,12 +34,22 @@ async function run(data: GameData) {
   const sun = new THREE.DirectionalLight(0xffffff, 2);
   sun.position.set(3, 6, 4);
   scene.add(new THREE.HemisphereLight(0xffffff, 0x333844, 1.5), sun);
-  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+  // レベルにカメラがあれば番号が一番小さいものを使い、なければ固定の視点
+  const view = data.objects.filter((o) => o.camera).sort((a, b) => a.camera!.no - b.camera!.no)[0];
+  const lens = view?.camera;
+  const camera: THREE.PerspectiveCamera | THREE.OrthographicCamera = lens?.ortho
+    ? new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000)
+    : new THREE.PerspectiveCamera(lens?.fov ?? 60, 1, 0.1, 1000);
   camera.position.set(0, 5, 8);
   camera.lookAt(0, 0, 0);
   const resize = () => {
     renderer.setSize(innerWidth, innerHeight);
-    camera.aspect = innerWidth / innerHeight;
+    const aspect = innerWidth / innerHeight;
+    if (camera instanceof THREE.PerspectiveCamera) camera.aspect = aspect;
+    else {
+      const half = (lens?.size ?? 10) / 2;
+      Object.assign(camera, { left: -half * aspect, right: half * aspect, top: half, bottom: -half });
+    }
     camera.updateProjectionMatrix();
   };
   addEventListener("resize", resize);
@@ -117,6 +127,12 @@ async function run(data: GameData) {
     timers = timers.filter((t) => t.at > elapsed);
     due.forEach((t) => t.resolve());
     instances.forEach((s) => call(s, "update", dt));
+    // カメラのオブジェクトをスクリプトで動かすと、視点も動く
+    const eye = view && byId.get(view.id);
+    if (eye) {
+      camera.position.copy(eye.position);
+      camera.quaternion.copy(eye.quaternion);
+    }
     sounds.update(camera, (id) => byId.get(id));
     renderer.render(scene, camera);
   });
