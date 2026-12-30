@@ -1,3 +1,5 @@
+import { activeDocument, listenAll } from "./windows";
+
 type Props = Record<string, unknown>;
 
 export function h<K extends keyof HTMLElementTagNameMap>(
@@ -19,7 +21,7 @@ export function dialog(title: string, ok: string, ...body: Node[]): Promise<bool
     d.append(h("form", { method: "dialog" }, h("h2", {}, title), ...body,
       h("menu", {}, cancel, h("button", { value: "ok", className: "primary" }, ok))));
     d.onclose = () => { d.remove(); resolve(d.returnValue === "ok"); };
-    document.body.append(d);
+    activeDocument().body.append(d);
     d.showModal();
   });
 }
@@ -28,10 +30,9 @@ export function dialog(title: string, ok: string, ...body: Node[]): Promise<bool
 export function createPopup() {
   const element = h("div", { className: "menu popup", hidden: true });
   const close = (e: Event) => {
-    if (e instanceof KeyboardEvent ? e.code === "Escape" : !element.contains(e.target as Node)) element.hidden = true;
+    if ("code" in e ? e.code === "Escape" : !element.contains(e.target as Node)) element.hidden = true;
   };
-  addEventListener("pointerdown", close, true);
-  addEventListener("keydown", close);
+  const off = [listenAll("pointerdown", close, { capture: true }), listenAll("keydown", close)];
   return {
     element,
     open(x: number, y: number, items: [string, (() => void)?][]) {
@@ -40,13 +41,17 @@ export function createPopup() {
         b.disabled = !run;
         return b;
       }));
+      // 操作したウィンドウに出す
+      const doc = activeDocument();
+      if (element.ownerDocument !== doc) (doc === document ? document.querySelector(".editor") ?? doc.body : doc.body).append(element);
+      const win = doc.defaultView!;
       element.hidden = false;
-      element.style.left = `${Math.max(0, Math.min(x, innerWidth - element.offsetWidth - 4))}px`;
-      element.style.top = `${Math.max(0, Math.min(y, innerHeight - element.offsetHeight - 4))}px`;
+      element.style.left = `${Math.max(0, Math.min(x, win.innerWidth - element.offsetWidth - 4))}px`;
+      element.style.top = `${Math.max(0, Math.min(y, win.innerHeight - element.offsetHeight - 4))}px`;
     },
     dispose() {
-      removeEventListener("pointerdown", close, true);
-      removeEventListener("keydown", close);
+      off.forEach((f) => f());
+      element.remove();
     },
   };
 }

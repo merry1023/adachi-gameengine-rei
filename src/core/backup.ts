@@ -44,6 +44,7 @@ export async function folderState() {
   return (await folder.queryPermission({ mode: "readwrite" })) === "granted" ? "ok" : "denied";
 }
 
+const isText = (f: ProjectFile) => f.kind === "js" || f.kind === "bp" || f.kind === "struct";
 const safe = (name: string) => name.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").replace(/^\.+$|[. ]+$/g, "_") || "_";
 
 function pathOf(f: ProjectFile, files: ProjectFile[]) {
@@ -116,7 +117,7 @@ async function sync(p: Project) {
       continue;
     }
     const path = pathOf(f, files);
-    if (f.kind === "js") next.set(path.join("/"), new Blob([code ?? ""]));
+    if (isText(f)) next.set(path.join("/"), new Blob([code ?? ""]));
     else if (data !== undefined) next.set(path.join("/"), await (await fetch(data)).blob());
     list.push({ ...meta, path });
   }
@@ -213,7 +214,7 @@ async function read(root: any, fallback?: Project) {
     const kept = fallback?.files?.find((x) => x.id === f.id);
     if (file) {
       seen[f.path.join("/")] = entry(await digest(file), file);
-      if (f.kind === "js") f.code = await file.text();
+      if (isText(f)) f.code = await file.text();
       else f.data = await toDataUrl(file);
     } else {
       missing.push(f.name);

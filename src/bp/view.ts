@@ -1,0 +1,102 @@
+// bpファイルの編集画面
+import * as Blockly from "blockly/core";
+import type { ProjectFile } from "../core/files";
+import { button, dialog, h } from "../editor/dom";
+import { createAddMenu } from "./addmenu";
+import { catalog, type Assets } from "./catalog";
+import "./blocks";
+
+// 変数名の入力は、ブラウザ標準の入力欄ではなくエディタのダイアログを使う
+Blockly.dialog.setPrompt((message, initial, done) => {
+  const input = h("input", { value: initial, maxLength: 60 });
+  void dialog(message, "決定", h("label", {}, "名前", input)).then((ok) => done(ok ? input.value : null));
+});
+
+// テーマは同じ名前で2回登録できないので、ここで1回だけ作る
+const DARK = Blockly.Theme.defineTheme("egm-dark", {
+  name: "egm-dark",
+  base: Blockly.Themes.Classic,
+  componentStyles: { workspaceBackgroundColour: "#1b2028", scrollbarColour: "#414b5a" },
+});
+
+export function createBpView(element: HTMLElement, file: ProjectFile, onChange: () => void, onCompile: () => void, assets: () => Assets) {
+  const stage = h("div", { className: "bp-stage" });
+  const menu = createAddMenu(() => catalog(ws, assets()), (entry, x, y) => {
+    if ("action" in entry) return entry.action();
+    if (!("block" in entry)) return;
+    Blockly.Events.setGroup(true);
+    const block = Blockly.serialization.blocks.append(entry.block, ws) as Blockly.BlockSvg;
+    const at = Blockly.utils.svgMath.screenToWsCoordinates(ws, new Blockly.utils.Coordinate(x, y));
+    const now = block.getRelativeToSurfaceXY();
+    block.moveBy(at.x - now.x, at.y - now.y);
+    Blockly.Events.setGroup(false);
+  });
+
+  const add = button("＋ ブロックを追加", () => {
+    const r = add.getBoundingClientRect();
+    menu.open(r.left, r.bottom + 4);
+    // ボタンから追加した場合は、画面の中央に置く
+    const s = stage.getBoundingClientRect();
+    menu.center(s.left + s.width / 3, s.top + s.height / 3);
+  }, "primary");
+  const bar = h("div", { className: "toolbar" }, add,
+    button("整頓", () => ws.cleanUp()), button("コンパイル(jsを書き出す)", onCompile),
+    h("span", { className: "note" }, "右クリックでも追加できます。イベントにつないだブロックが動きます。"));
+  element.replaceChildren(bar, stage, menu.element);
+
+  const ws = Blockly.inject(stage, {
+    media: "/blockly-media/",
+    sounds: false,
+    trashcan: true,
+    theme: matchMedia("(prefers-color-scheme: dark)").matches ? DARK : Blockly.Themes.Classic,
+    grid: { spacing: 24, length: 2, colour: "#8892a6", snap: true },
+    zoom: { controls: true, wheel: true, startScale: 0.9 },
+    move: { scrollbars: true, drag: true, wheel: false },
+  });
+  ws.showContextMenu = (e: Event) => {
+    const { clientX, clientY } = e as PointerEvent;
+    menu.open(clientX, clientY);
+  };
+
+  let timer = 0;
+  let pending = false;
+  const flush = () => {
+    if (!pending) return;
+    clearTimeout(timer);
+    pending = false;
+    onChange();
+  };
+  let broken = false;
+  try {
+    if (file.code) Blockly.serialization.workspaces.load(JSON.parse(file.code), ws);
+  } catch {
+    // 読めない内容を空で上書きしないように、保存を止める
+    broken = true;
+    bar.replaceChildren(h("span", { className: "note" }, "このbpファイルは読み込めませんでした(内容は変更しません)。"));
+  }
+  ws.clearUndo();
+  ws.addChangeListener(Blockly.Events.disableOrphans);
+  ws.addChangeListener((e) => {
+    if (broken || e.isUiEvent) return;
+    const next = JSON.stringify(Blockly.serialization.workspaces.save(ws));
+    if (next === file.code) return;
+    file.code = next; // 再生にすぐ反映する
+    pending = true;
+    clearTimeout(timer);
+    timer = window.setTimeout(flush, 400);
+  });
+  const observer = new ResizeObserver(() => { if (stage.clientWidth) Blockly.svgResize(ws); });
+  observer.observe(stage);
+
+  return {
+    focus: () => Blockly.svgResize(ws),
+    hide() { menu.close(); Blockly.hideChaff(); },
+    destroy() {
+      flush();
+      observer.disconnect();
+      menu.dispose();
+      Blockly.hideChaff();
+      ws.dispose();
+    },
+  };
+}

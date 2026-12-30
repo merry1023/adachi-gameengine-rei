@@ -220,9 +220,31 @@ function playerView(file: ProjectFile, media: "audio" | "video") {
   const toggle = button("▶ 再生", () => { if (player.paused) start(); else player.pause(); }, "primary");
   const start = () => void player.play().catch(() => (info.textContent = "再生できませんでした"));
   const restart = button("⏮ 最初から再生", () => { player.currentTime = 0; start(); });
+  const move = (to: number) => { player.currentTime = Math.max(0, Math.min(Number.isFinite(player.duration) ? player.duration : to, to)); };
+  const step = h("input", { type: "number", min: "1", value: "10", ariaLabel: "進める・戻す秒数" });
+  const position = h("input", { type: "number", min: "0", step: "any", value: "0", ariaLabel: "移動先の秒数" });
+  const amount = () => Math.abs(step.valueAsNumber) || 10;
+  const jump = () => { if (Number.isFinite(position.valueAsNumber)) move(position.valueAsNumber); };
+  position.onkeydown = (e) => { if (e.key === "Enter") jump(); };
+  const details = h("div", { className: "details" });
   const element = h("div", { className: "preview" }, h("div", { className: "player" },
     ...(media === "audio" ? [h("p", {}, `🎵 ${file.name}`)] : []), player,
-    h("div", { className: "seek" }, seek, time), h("div", { className: "row" }, toggle, restart), info));
+    h("div", { className: "seek" }, seek, time), h("div", { className: "row" }, toggle, restart),
+    h("div", { className: "row" }, button("⏪ 戻す", () => move(player.currentTime - amount())), step, "秒",
+      button("進める ⏩", () => move(player.currentTime + amount()))),
+    h("div", { className: "row" }, position, "秒の位置へ", button("移動", jump)), info, details));
+
+  if (media === "audio") {
+    details.textContent = "曲の情報を読み込み中…";
+    import("./audiometa").then(({ audioInfo }) => audioInfo(file.data!)).then((m) => {
+      const rows = [["曲名", m.title], ["アーティスト", m.artist], ["アルバム", m.album], ["作曲者", m.composer], ["年", m.year]].filter(([, v]) => v);
+      details.replaceChildren(
+        ...(m.picture ? [h("img", { src: m.picture, alt: "アルバム画像" })] : []),
+        h("dl", {}, ...rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])),
+        ...(m.lyrics ? [h("h3", {}, "歌詞"), h("p", { className: "lyrics" }, m.lyrics)] : []),
+        ...(!rows.length && !m.picture && !m.lyrics ? [h("p", { className: "note" }, "このファイルには曲の情報が入っていません。")] : []));
+    }).catch(() => (details.textContent = "曲の情報は読み取れませんでした。"));
+  }
 
   const format = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   const update = () => {

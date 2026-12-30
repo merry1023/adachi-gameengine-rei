@@ -1,0 +1,71 @@
+// ブロック(.bp)からJavaScriptへの一方通行の変換
+import * as Blockly from "blockly/core";
+import { javascriptGenerator as gen, Order } from "blockly/javascript";
+import "./blocks";
+
+// 「秒待つ」を使うbpでは、関数をasyncにして呼び出し側で待つ
+let waiting = false;
+const call = gen.forBlock["procedures_callreturn"];
+gen.forBlock["procedures_callreturn"] = (block, generator) => {
+  const [code, order] = call(block, generator) as [string, number];
+  return waiting ? [`(await ${code})`, Order.ATOMIC] : [code, order];
+};
+
+// 生成するコードが使う名前は、ユーザーの変数名・関数名に使わせない
+gen.addReservedWords("obj,game,dt,loops,need,guard,start,update,o,g,t,running");
+gen.INFINITE_LOOP_TRAP = "guard();\n"; // 終わらない繰り返しで画面が固まらないように
+
+const HEADER = `// bpファイルから自動生成
+let obj = null, game = null, dt = 0, loops = 0;
+function need(target) {
+  if (!target) throw new Error("対象のオブジェクトがありません(全体・レベルに付けた場合は「名前が〜のオブジェクト」を使ってください)");
+  return target;
+}
+function guard() {
+  if (++loops > 100000) throw new Error("繰り返しが多すぎるので止めました");
+}
+`;
+
+export function generate(workspace: Blockly.Workspace) {
+  gen.init(workspace);
+  waiting = workspace.getAllBlocks(false).some((b) => b.type === "egm_wait" && b.isEnabled());
+  const starts: string[] = [], updates: string[] = [];
+  for (const block of workspace.getTopBlocks(true)) {
+    if (!block.isEnabled()) continue;
+    if (block.type === "egm_start") starts.push(gen.statementToCode(block, "DO"));
+    else if (block.type === "egm_update") updates.push(gen.statementToCode(block, "DO"));
+    else if (block.type.startsWith("procedures_def")) gen.blockToCode(block); // 関数の定義
+  }
+  const definitions = (gen as unknown as { definitions_: Record<string, string> }).definitions_;
+  if (waiting) for (const key in definitions) if (key.startsWith("%")) definitions[key] = definitions[key].replace(/^function /m, "async function ");
+  const initial = workspace.getVariableMap().getAllVariables().map((v) => `${gen.getVariableName(v.getId())} = 0;\n`).join("");
+  const enter = "obj = o; game = g;";
+  // 待つ場合は、イベントのブロックごとに別々に進める。毎フレームは前の回が終わるまで次を始めない
+  const startBody = waiting
+    ? `  return Promise.all([${starts.map((body) => `(async () => {\n${body}})()`).join(", ")}]);\n`
+    : starts.join("");
+  const flags = waiting ? updates.map((_, i) => `let running${i} = false;\n`).join("") : "";
+  const updateBody = waiting
+    ? `  const running = [];\n${updates.map((body, i) => `  if (!running${i}) {\n    running${i} = true;\n    running.push((async () => {\n${body}})().finally(() => { running${i} = false; }));\n  }\n`).join("")}  return Promise.all(running);\n`
+    : updates.join("");
+  return HEADER + gen.finish(`${initial}${flags}
+function start(o, g) {
+  ${enter} dt = 0; loops = 0;
+${startBody}}
+
+function update(o, g, t) {
+  ${enter} dt = t; loops = 0;
+${updateBody}}
+`);
+}
+
+/** 保存されている内容(JSON)を画面なしで読み込んで変換する */
+export function compile(source: string) {
+  const workspace = new Blockly.Workspace();
+  try {
+    if (source) Blockly.serialization.workspaces.load(JSON.parse(source), workspace);
+    return generate(workspace);
+  } finally {
+    workspace.dispose();
+  }
+}

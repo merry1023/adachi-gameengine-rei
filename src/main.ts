@@ -1,3 +1,4 @@
+import { blockContextMenu } from "./editor/windows";
 import { getProject, saveProject } from "./core/storage";
 import { allowFolder, folderState, getSource, openFromFolder, setSource, supported } from "./core/backup";
 import { button, h } from "./editor/dom";
@@ -61,3 +62,5 @@ async function route() {
 
 addEventListener("hashchange", route);
 route();
+
+blockContextMenu();

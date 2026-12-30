@@ -7,6 +7,7 @@ import { applyObject, buildGeometry, createMesh, disposeMesh, faceNormal } from 
 import { FILE_DRAG } from "./content";
 import { dialog, h } from "./dom";
 import { createModal } from "./modal";
+import { listenAll } from "./windows";
 import { createPolyEdit, ELEMENTS, type ElementKind } from "./polyedit";
 
 const KEY_STORE = "egm-camera-keys";
@@ -410,18 +411,17 @@ export function createViewport(events: Events) {
   }, { signal, passive: false });
   canvas.addEventListener("blur", () => setActive(false), { signal });
 
-  addEventListener("pointermove", (e) => { mouse.set(e.clientX, e.clientY); modal.move(mouse); }, { signal });
-  addEventListener("pointerdown", (e) => {
+  listenAll("pointermove", (e) => { mouse.set(e.clientX, e.clientY); modal.move(mouse); }, { signal });
+  listenAll("pointerdown", (e) => {
     if (!modal.active) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (e.button !== 1) finish(e.button === 0);
   }, { signal, capture: true });
-  addEventListener("contextmenu", (e) => wrap.contains(e.target as Node) && e.preventDefault(), { signal });
 
-  addEventListener("keydown", (e) => {
+  listenAll("keydown", (e) => {
     const t = e.target as HTMLElement;
-    if (!wrap.offsetParent || t.matches("input, textarea, select") || t.closest(".cm-editor") || document.querySelector("dialog[open]")) return;
+    if (e.view !== wrap.ownerDocument.defaultView || !wrap.offsetParent || t.matches("input, textarea, select") || t.closest(".cm-editor") || wrap.ownerDocument.querySelector("dialog[open]")) return;
     if (modal.active) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -430,7 +430,7 @@ export function createViewport(events: Events) {
       else modal.key(e);
       return;
     }
-    if (editId && (e.code === "Tab" || e.code === "Escape") && (t === canvas || t === document.body)) {
+    if (editId && (e.code === "Tab" || e.code === "Escape") && (t === canvas || t === wrap.ownerDocument.body)) {
       e.preventDefault();
       stopEdit();
       return;
@@ -465,22 +465,29 @@ export function createViewport(events: Events) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (Object.values(keys).includes(e.code)) { held.add(e.code); e.preventDefault(); }
   }, { signal });
-  addEventListener("keyup", (e) => {
+  listenAll("keyup", (e) => {
     if (e.code === "Space") { space = false; gizmo.enabled = true; }
     held.delete(e.code);
   }, { signal });
-  addEventListener("blur", () => { space = false; gizmo.enabled = true; held.clear(); }, { signal });
+  listenAll("blur", () => { space = false; gizmo.enabled = true; held.clear(); }, { signal });
 
-  new ResizeObserver(() => {
+  // 別ウィンドウでも動くように、表示しているウィンドウの描画タイミングを使う
+  let frame = 0, frameWindow: Window = window, size = "";
+  const fitSize = () => {
     const { clientWidth: w, clientHeight: ht } = wrap;
-    if (!w || !ht) return;
+    const ratio = Math.min(frameWindow.devicePixelRatio, 2);
+    if (!w || !ht || size === `${w},${ht},${ratio}`) return;
+    size = `${w},${ht},${ratio}`;
+    renderer.setPixelRatio(ratio);
     renderer.setSize(w, ht, false);
     camera.aspect = w / ht;
     camera.updateProjectionMatrix();
-  }).observe(wrap);
+  };
 
   const clock = new THREE.Timer();
-  renderer.setAnimationLoop((time) => {
+  const loop = (time: number) => {
+    frame = frameWindow.requestAnimationFrame(loop);
+    fitSize();
     clock.update(time);
     const step = Math.min(clock.getDelta(), 0.1) * Math.max(distance, 3) * 0.8;
     const axis = (plus: Action, minus: Action) => Number(held.has(keys[plus])) - Number(held.has(keys[minus]));
@@ -493,7 +500,14 @@ export function createViewport(events: Events) {
     camera.updateMatrix();
     events.onFrame(camera, (id) => meshes.get(id));
     renderer.render(scene, camera);
-  });
+  };
+  /** ウィンドウを移したあとに呼ぶ */
+  const restart = () => {
+    frameWindow.cancelAnimationFrame(frame);
+    frameWindow = wrap.ownerDocument.defaultView ?? window;
+    frame = frameWindow.requestAnimationFrame(loop);
+  };
+  frame = requestAnimationFrame(loop);
 
   return {
     element: wrap,
@@ -501,6 +515,7 @@ export function createViewport(events: Events) {
     openKeySettings: settings,
     startEdit,
     stopEdit,
+    restart,
     setElement,
     extrude: doExtrude,
     get editing() { return editId; },
@@ -534,7 +549,7 @@ export function createViewport(events: Events) {
     dispose() {
       gizmo.dispose();
       abort.abort();
-      renderer.setAnimationLoop(null);
+      frameWindow.cancelAnimationFrame(frame);
       poly.stop();
       meshes.forEach((m, id) => remove(id, m));
       renderer.dispose();
