@@ -1,5 +1,6 @@
-import { getProject } from "./core/storage";
-import { h } from "./editor/dom";
+import { getProject, saveProject } from "./core/storage";
+import { allowFolder, folderState, getSource, openFromFolder, setSource, supported } from "./core/backup";
+import { button, h } from "./editor/dom";
 import { renderHome } from "./editor/home";
 import { createEditor } from "./editor/editor";
 import "./style.css";
@@ -21,8 +22,29 @@ async function route() {
   editor = undefined;
   try {
     const id = location.hash.match(/^#edit-(.+)$/)?.[1];
-    const project = id && (await getProject(id));
+    let project = id && (await getProject(id));
     if (!project) return await renderHome(root);
+    if (supported && getSource() === "folder") {
+      const state = await folderState();
+      if (state !== "ok") {
+        // 許可なしにブラウザ側を開くと古い内容を編集してしまうので、ここで確認する
+        root.replaceChildren(h("div", { className: "empty" },
+          h("p", {}, state === "denied" ? "保存先フォルダの許可が必要です。" : "保存先フォルダが指定されていません。"),
+          ...(state === "denied" ? [button("フォルダを許可して開く", () => void allowFolder().then(route), "primary")] : []),
+          button("ブラウザから読み込むに切り替える", () => { setSource("browser"); void route(); }),
+          h("p", {}, h("a", { href: "#" }, "ホームへ戻る"))));
+        return;
+      }
+      try {
+        const loaded = await openFromFolder(project);
+        if (loaded) {
+          await saveProject(loaded);
+          project = loaded;
+        }
+      } catch {
+        alert("フォルダから読み込めませんでした。ブラウザの内容を開きます。");
+      }
+    }
     const header = h("header", {}, h("a", { href: "#" }, "ホームへ戻る"), h("h1", {}, project.name));
     try {
       editor = createEditor(project);

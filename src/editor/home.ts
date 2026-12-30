@@ -1,4 +1,4 @@
-import { readBackup, supported } from "../core/backup";
+import { readBackup, removeProjectFolder, supported } from "../core/backup";
 import { createProject, parseProject, type Project } from "../core/project";
 import { deleteProject, getProject, listProjects, saveProject } from "../core/storage";
 import { button, dialog, h } from "./dom";
@@ -48,7 +48,8 @@ export async function renderHome(root: HTMLElement) {
         download({ ...full, files: full.files?.map(({ blob, ...f }) => f) });
       }),
       button("削除", async () => {
-        if (!(await dialog(`「${p.name}」を削除しますか?`, "削除する", h("p", {}, "元に戻せません。")))) return;
+        if (!(await dialog(`「${p.name}」を削除しますか?`, "削除する", h("p", {}, "保存先フォルダに書き出したファイルも削除します。元に戻せません。")))) return;
+        try { await removeProjectFolder(p.id); } catch { alert("フォルダ内のファイルは削除できませんでした。"); }
         await deleteProject(p.id);
         refresh();
       }, "danger")));
