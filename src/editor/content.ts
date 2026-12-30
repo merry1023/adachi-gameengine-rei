@@ -10,7 +10,10 @@ interface Options {
 }
 
 export const FILE_DRAG = "application/x-egm-file";
-const icon = (f: ProjectFile) => (f.kind === "folder" ? "📁" : "📜");
+const MAX_IMPORT = 10 * 1024 * 1024;
+const icon = (f: ProjectFile) => f.kind === "folder" ? "📁" : f.kind === "js" ? "📜"
+  : /\.(png|jpe?g|gif|webp)$/i.test(f.name) ? "🖼️" : /\.(mp3|wav|ogg|m4a)$/i.test(f.name) ? "🎵"
+  : /\.(glb|gltf|obj|fbx|vrm)$/i.test(f.name) ? "🧊" : "📄";
 
 export function createContent(o: Options) {
   let folder: string | undefined;
@@ -27,7 +30,7 @@ export function createContent(o: Options) {
     return (await dialog(title, "決定", h("label", {}, "名前", input))) ? input.value.trim() : "";
   };
   const unique = (name: string, self?: string) => {
-    const ext = name.endsWith(".js") ? ".js" : "";
+    const ext = name.match(/\.\w+$/)?.[0] ?? "";
     const stem = name.slice(0, name.length - ext.length);
     let result = name;
     for (let n = 2; o.files().some((f) => f.id !== self && f.parent === folder && f.name === result); n++) result = `${stem} ${n}${ext}`;
@@ -40,6 +43,28 @@ export function createContent(o: Options) {
     o.files().push({ id: crypto.randomUUID(), name: unique(name), kind, parent: folder, ...(kind === "js" && { code: TEMPLATE }) });
     changed();
   };
+  const importFiles = async (list: FileList) => {
+    const skipped: string[] = [];
+    const target = folder;
+    for (const file of list) {
+      if (file.size > MAX_IMPORT) { skipped.push(file.name); continue; }
+      try {
+        const js = file.name.endsWith(".js");
+        const body = js ? { code: await file.text() } : { data: await new Promise<string>((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(r.result as string);
+          r.onerror = () => reject(r.error);
+          r.readAsDataURL(file);
+        }) };
+        o.files().push({ id: crypto.randomUUID(), name: unique(file.name), kind: js ? "js" : "asset", parent: target, ...body });
+      } catch { skipped.push(file.name); }
+    }
+    changed();
+    if (skipped.length) alert(`読み込めませんでした(1ファイル10MBまで): ${skipped.join(", ")}`);
+  };
+  const picker = h("input", { type: "file", multiple: true, hidden: true });
+  picker.onchange = () => { void importFiles(picker.files!).then(() => (picker.value = "")); };
+
   const rename = async (f: ProjectFile) => {
     let name = await ask("名前を変更", f.name);
     if (!name) return;
@@ -70,7 +95,7 @@ export function createContent(o: Options) {
     menu.style.left = `${Math.min(e.clientX, innerWidth - 170)}px`;
     menu.style.top = `${Math.min(e.clientY, innerHeight - menu.offsetHeight - 8)}px`;
   };
-  const newItems: [string, () => void][] = [["新しいjsファイル", () => create("js")], ["新しいフォルダ", () => create("folder")]];
+  const newItems: [string, () => void][] = [["インポート", () => picker.click()], ["新しいjsファイル", () => create("js")], ["新しいフォルダ", () => create("folder")]];
 
   const dropInto = (el: HTMLElement, parent?: string) => {
     el.ondragover = (e) => e.dataTransfer?.types.includes(FILE_DRAG) && e.preventDefault();
@@ -115,12 +140,18 @@ export function createContent(o: Options) {
       if (f.kind === "folder") dropInto(b, f.id);
       return b;
     }));
-    if (!shown.length) grid.append(h("p", {}, q ? "見つかりません。" : "右クリックか＋でファイルを作れます。"));
+    if (!shown.length) grid.append(h("p", {}, q ? "見つかりません。" : "右クリックか＋で作成、ファイルはここにD&Dできます。"));
   }
 
   grid.oncontextmenu = (e) => showMenu(e, newItems);
   const element = h("div", { className: "content" },
-    h("div", { className: "toolbar" }, button("＋", () => {}), path, search), grid, menu);
+    h("div", { className: "toolbar" }, button("＋", () => {}), button("インポート", () => picker.click()), path, search), grid, menu, picker);
+  element.ondragover = (e) => e.dataTransfer?.types.includes("Files") && e.preventDefault();
+  element.ondrop = (e) => {
+    if (!e.dataTransfer?.files.length) return;
+    e.preventDefault();
+    void importFiles(e.dataTransfer.files);
+  };
   const plus = element.querySelector("button")!;
   plus.ariaLabel = "新規作成";
   plus.onclick = (e) => showMenu(e, newItems);

@@ -2,9 +2,11 @@ import { createObject, isSceneObject, SHAPES, type SceneObject, type Shape, type
 import type { Project } from "../core/project";
 import { saveProject } from "../core/storage";
 import { attachBox } from "./attach";
-import { openCode } from "./code";
+import { createCodeView } from "./code";
+import { createMenubar } from "./menubar";
+import { projectSettings } from "./settings";
 import { createContent } from "./content";
-import { button, h } from "./dom";
+import { button, dialog, h } from "./dom";
 import { play } from "./play";
 import { createViewport, type Mode } from "./viewport";
 
@@ -86,17 +88,11 @@ export function createEditor(project: Project) {
     ...Object.entries(SHAPES).map(([value, label]) => h("option", { value }, label)));
   adder.onchange = () => { add(adder.value as Shape); adder.value = ""; };
 
-  const modes = (["translate", "rotate", "scale"] as Mode[]).map((m, i) =>
-    button(`${i + 1} ${["移動", "回転", "拡大"][i]}`, () => setMode(m)));
-  const setMode = (mode: Mode) => {
-    viewport.setMode(mode);
-    modes.forEach((b, i) => b.ariaPressed = String(["translate", "rotate", "scale"][i] === mode));
-  };
-
+  const startPlay = () => play(structuredClone({ objects, files: files.filter((f) => f.kind === "js"),
+    levelScripts: level.scripts ?? [], globalScripts: project.globalScripts ?? [] }), project.screen);
   const toolbar = h("div", { className: "toolbar" },
-    button("▶ 再生", () => play(structuredClone({ objects, files, levelScripts: level.scripts ?? [], globalScripts: project.globalScripts ?? [] }), project.screen), "primary"),
-    ...modes,
-    button("元に戻す", () => travel(past, future)), button("やり直す", () => travel(future, past)), status);
+    ...(["translate", "rotate", "scale"] as Mode[]).map((m, i) =>
+      button(["移動", "回転", "拡大"][i] + "ハンドル", () => viewport.setMode(m))), status);
   const list = h("ul");
   const inspector = h("aside");
 
@@ -138,13 +134,59 @@ export function createEditor(project: Project) {
     renderInspector(objects.find((o) => o.id === selected));
   }
 
+  // タブ: シーンと開いているコード
+  const tabs = h("div", { className: "tabs" });
+  const scenePane = h("div", { className: "pane" }, toolbar, viewport.element);
+  const codePane = h("div", { className: "pane", hidden: true });
+  const open = new Map<string, ReturnType<typeof createCodeView>>();
+  let current: string | undefined;
+  const show = (id?: string) => {
+    current = id;
+    scenePane.hidden = !!id;
+    codePane.hidden = !id;
+    for (const [key, view] of open) view.element.hidden = key !== id;
+    renderTabs();
+    if (id) open.get(id)!.focus();
+  };
+  const close = (id: string) => {
+    open.get(id)?.destroy();
+    open.delete(id);
+    show(current === id ? undefined : current);
+  };
+  function renderTabs() {
+    const tab = (label: string, id?: string) => {
+      const b = button(label, () => show(id));
+      b.ariaPressed = String(current === id);
+      return b;
+    };
+    tabs.replaceChildren(tab("シーン"), ...[...open.keys()].map((id) => {
+      const x = button("✕", () => close(id));
+      x.ariaLabel = "タブを閉じる";
+      return h("span", {}, tab(files.find((f) => f.id === id)!.name, id), x);
+    }));
+  }
   const content = createContent({
-    files: () => files, save, usage, removed: () => { save(); render(); },
-    open: (f) => openCode(f, usage(f.id), () => { save(); content.render(); }),
+    files: () => files, usage,
+    save: () => { save(); renderTabs(); },
+    removed: () => {
+      for (const id of [...open.keys()]) if (!files.some((f) => f.id === id)) close(id);
+      save();
+      render();
+    },
+    open: (f) => {
+      if (f.kind !== "js") return;
+      if (!open.has(f.id)) {
+        const view = createCodeView(f, () => { save(); content.render(); });
+        open.set(f.id, view);
+        codePane.append(view.element);
+      }
+      show(f.id);
+    },
   });
   const abort = new AbortController();
   addEventListener("keydown", (e) => {
     const t = e.target as HTMLElement;
+    if (scenePane.hidden || t.closest(".cm-editor")) return;
     if (t.matches("input, textarea, select") || document.querySelector("dialog[open]")) return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.code === "KeyZ") travel(e.shiftKey ? future : past, e.shiftKey ? past : future);
@@ -152,18 +194,38 @@ export function createEditor(project: Project) {
     else if (mod && e.code === "KeyD") duplicate();
     else if (mod) return;
     else if (e.code === "Delete" || e.code === "Backspace") remove();
-    else if (e.code === "Digit1") setMode("translate");
-    else if (e.code === "Digit2") setMode("rotate");
-    else if (e.code === "Digit3") setMode("scale");
     else return;
     e.preventDefault();
   }, { signal: abort.signal });
 
-  const element = h("div", { className: "editor" },
-    h("nav", {}, adder, list), h("section", {}, toolbar, viewport.element), inspector, content.element);
-  setMode("translate");
+  const nav = h("nav", {}, adder, list);
+  const shown = (label: string, el: HTMLElement, key: string): [string, () => void] =>
+    [`${el.hidden ? "　" : "✓"} ${label}`, () => { el.hidden = !el.hidden; element.classList.toggle(`no-${key}`, el.hidden); }];
+  const help = () => dialog("操作一覧", "閉じる", ...[
+    "1: カメラ操作 / 2: オブジェクト操作",
+    "G 移動 / R 回転 / S 拡大縮小 → X・Y・Zで軸(Yが上) → 数値(-可)",
+    "クリック・Enterで確定 / Esc・右クリックで取消",
+    "カメラ: ホイール押し込みドラッグで回転、Shift併用で移動",
+    "Ctrl+Z 元に戻す / Ctrl+Y やり直し / Ctrl+D 複製 / Delete 削除",
+  ].map((t) => h("p", {}, t)));
+  const menubar = createMenubar([
+    ["ファイル", () => [["ホームへ戻る", () => { location.hash = ""; }]]],
+    ["編集", () => [["元に戻す", () => travel(past, future)], ["やり直し", () => travel(future, past)],
+      ["複製", selected ? duplicate : undefined], ["削除", selected ? remove : undefined]]],
+    ["プロジェクト設定", () => [["設定を開く", async () => { if (await projectSettings(project)) document.querySelector("h1")!.textContent = project.name; }]]],
+    ["UI", () => [["UIエディタ(準備中)"]]],
+    ["ウィンドウレイアウト", () => [shown("オブジェクト一覧", nav, "nav"), shown("インスペクタ", inspector, "aside"),
+      shown("コンテンツ", content.element, "content"),
+      ["左右を入れ替える", () => element.classList.toggle("swap")],
+      ["初期状態に戻す", () => { nav.hidden = inspector.hidden = content.element.hidden = false; element.className = "editor"; }]]],
+    ["環境設定", () => [["キー設定", viewport.openKeySettings], ["操作一覧", () => void help()]]],
+  ], abort.signal);
+  menubar.append(button("▶ 再生", startPlay, "primary"));
+  const element = h("div", { className: "editor" }, menubar,
+    nav, h("section", {}, tabs, scenePane, codePane), inspector, content.element);
   render();
   content.render();
+  renderTabs();
 
-  return { element, dispose() { abort.abort(); content.dispose(); viewport.dispose(); document.querySelector<HTMLDialogElement>(".code-dialog")?.close(); } };
+  return { element, dispose() { abort.abort(); open.forEach((v) => v.destroy()); content.dispose(); viewport.dispose(); } };
 }
