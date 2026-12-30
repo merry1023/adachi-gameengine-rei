@@ -34,7 +34,7 @@ interface Events {
   onContext(id: string | undefined, x: number, y: number): void;
   onDropFile(fileId: string, position: Vec3): void;
   /** 毎フレーム、カメラの位置を知らせる */
-  onFrame(camera: THREE.Vector3, meshOf: (id: string) => THREE.Object3D | undefined): void;
+  onFrame(camera: THREE.Camera, meshOf: (id: string) => THREE.Object3D | undefined): void;
 }
 
 export function createViewport(events: Events) {
@@ -491,7 +491,7 @@ export function createViewport(events: Events) {
     camera.position.setFromSphericalCoords(distance, Math.PI / 2 - pitch, yaw).add(target_);
     camera.lookAt(target_);
     camera.updateMatrix();
-    events.onFrame(camera.position, (id) => meshes.get(id));
+    events.onFrame(camera, (id) => meshes.get(id));
     renderer.render(scene, camera);
   });
 

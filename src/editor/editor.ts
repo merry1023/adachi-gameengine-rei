@@ -11,6 +11,7 @@ import { createSplitters } from "./splitter";
 import { createTextView } from "./textview";
 import { mediaType, uniqueName, type ProjectFile } from "../core/files";
 import { createSounds, mergeObjects } from "../runtime/shapes";
+import { allowFolder, chooseFolder, clearFolder, flushBackup, scheduleBackup, supported } from "../core/backup";
 import { ELEMENTS, type ElementKind } from "./polyedit";
 import { button, createPopup, dialog, h } from "./dom";
 import { play } from "./play";
@@ -43,8 +44,13 @@ export function createEditor(project: Project) {
     ...project.levels.flatMap((l) => l.objects.filter(isSceneObject).filter((x) => x.scripts?.includes(id) || x.asset === id).map((x) => x.name)),
   ].join("、") || "なし";
 
+  const report = (text: string) => (status.textContent = text);
+  const backup = () => scheduleBackup(project, report);
+  const folderAction = (run: () => Promise<unknown>) => () =>
+    void run().then(backup, (error) => { if (error?.name !== "AbortError") report("フォルダを設定できませんでした"); });
   const save = () => {
     level.objects = objects;
+    backup();
     saveProject(project).then(
       () => (status.textContent = "保存済み"),
       () => (status.textContent = "保存できませんでした"));
@@ -421,13 +427,16 @@ export function createEditor(project: Project) {
     ["ファイル", () => [["ホームへ戻る", () => { location.hash = ""; }]]],
     ["編集", () => [["元に戻す", () => travel(past, future)], ["やり直し", () => travel(future, past)],
       ["複製", selected.length && !viewport.editing ? duplicate : undefined], ["削除", selected.length && !viewport.editing ? remove : undefined]]],
-    ["プロジェクト設定", () => [["設定を開く", async () => { if (await projectSettings(project)) document.querySelector("h1")!.textContent = project.name; }]]],
+    ["プロジェクト設定", () => [["設定を開く", async () => { if (await projectSettings(project)) { document.querySelector("h1")!.textContent = project.name; backup(); } }]]],
     ["UI", () => [["UIエディタ(準備中)"]]],
     ["ウィンドウレイアウト", () => [shown("オブジェクト一覧", nav, "nav"), shown("インスペクタ", inspector, "aside"),
       shown("コンテンツ", content.element, "content"),
       ["左右を入れ替える", () => element.classList.toggle("swap")],
       ["初期状態に戻す", () => { nav.hidden = inspector.hidden = content.element.hidden = false; element.className = "editor"; splitters.reset(); }]]],
-    ["環境設定", () => [["表示設定", () => void displaySettings()], ["キー設定", viewport.openKeySettings], ["操作一覧", () => void help()]]],
+    ["環境設定", () => [["表示設定", () => void displaySettings()], ["キー設定", viewport.openKeySettings], ["操作一覧", () => void help()],
+      ["保存先フォルダを選ぶ", supported ? folderAction(chooseFolder) : undefined],
+      ["フォルダへの保存を許可", supported ? folderAction(allowFolder) : undefined],
+      ["フォルダへの保存をやめる", supported ? () => void clearFolder().then(() => report("フォルダへの保存を解除しました")) : undefined]]],
   ], abort.signal);
   menubar.append(button("▶ 再生", startPlay, "primary"));
   const element = h("div", { className: "editor" }, popup.element, menubar,
@@ -437,5 +446,5 @@ export function createEditor(project: Project) {
   content.render();
   renderTabs();
 
-  return { element, unsaved: () => [...open.values()].some((v) => v.unsaved?.()), dispose() { abort.abort(); open.forEach((v) => v.destroy()); content.dispose(); popup.dispose(); sounds.dispose(); viewport.dispose(); } };
+  return { element, unsaved: () => [...open.values()].some((v) => v.unsaved?.()), dispose() { flushBackup(); abort.abort(); open.forEach((v) => v.destroy()); content.dispose(); popup.dispose(); sounds.dispose(); viewport.dispose(); } };
 }

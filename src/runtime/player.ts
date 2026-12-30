@@ -91,7 +91,7 @@ async function run(data: GameData) {
     const dt = last === undefined ? 0 : Math.min((time - last) / 1000, 0.1);
     last = time;
     instances.forEach((s) => call(s, "update", dt));
-    sounds.update(camera.position, (id) => byId.get(id));
+    sounds.update(camera, (id) => byId.get(id));
     renderer.render(scene, camera);
   });
 }
