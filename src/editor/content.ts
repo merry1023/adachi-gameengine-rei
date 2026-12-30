@@ -7,6 +7,7 @@ interface Options {
   files(): ProjectFile[];
   save(): void;
   open(file: ProjectFile): void;
+  jump(place: import("../runtime/player").ErrorPlace): void;
   usage(id: string): string;
   removed(): void;
   place(file: ProjectFile): void;
@@ -163,10 +164,7 @@ export function createContent(o: Options) {
   grid.oncontextmenu = (e) => showMenu(e, newItems);
   const files = h("div", { className: "content-files" },
     h("div", { className: "toolbar" }, button("＋", () => {}), button("インポート", () => picker.click()), path, search), grid);
-  const logs = createLogView((text) => {
-    const f = o.files().find((x) => (x.kind === "js" || x.kind === "bp") && (text.startsWith(`${x.name} (`) || text.startsWith(`${x.name}:`)));
-    if (f) o.open(f);
-  });
+  const logs = createLogView((place) => o.jump(place));
   const select = (log: boolean) => {
     files.hidden = log;
     logs.element.hidden = !log;

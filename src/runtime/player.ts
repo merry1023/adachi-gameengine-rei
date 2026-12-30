@@ -14,10 +14,17 @@ export interface GameData {
   audioInfo?: Record<string, AudioInfo>;
 }
 
-interface Script { start?: Function; update?: Function }
-interface Instance extends Script { name: string; obj: THREE.Mesh | null }
+interface Script { start?: Function; update?: Function; block?: () => string }
+interface Instance extends Script { id: string; name: string; obj: THREE.Mesh | null }
+export interface ErrorPlace { file: string; line?: number; block?: string }
 
-const send = (type: string, text = "") => parent.postMessage({ egm: type, text }, "*");
+const send = (type: string, text = "", place?: ErrorPlace) => parent.postMessage({ egm: type, text, place }, "*");
+
+// new Functionは先頭に2行足すので、その分を引く
+function lineOf(e: unknown) {
+  const found = (e as Error)?.stack?.match(/(?:<anonymous>|> Function):(\d+):\d+/);
+  return found ? Math.max(1, Number(found[1]) - 2) : undefined;
+}
 
 async function run(data: GameData) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -74,10 +81,10 @@ async function run(data: GameData) {
       if (!file) continue;
       try {
         const factory = new Function(`${file.code ?? ""}
-;return { start: typeof start === "function" ? start : undefined, update: typeof update === "function" ? update : undefined };`);
-        instances.push({ ...(factory() as Script), name: file.name, obj });
+;return { start: typeof start === "function" ? start : undefined, update: typeof update === "function" ? update : undefined, block: () => typeof egmBlock === "string" ? egmBlock : "" };`);
+        instances.push({ ...(factory() as Script), id: file.id, name: file.name, obj });
       } catch (e) {
-        send("error", `${file.name}: ${e}`);
+        send("error", `${file.name}: ${e}`, { file: file.id });
       }
     }
   };
@@ -88,7 +95,8 @@ async function run(data: GameData) {
   // エラーが出たスクリプトは止める(毎フレーム同じエラーが出ないように)
   const call = (s: Instance, fn: "start" | "update", dt?: number) => {
     const fail = (e: unknown) => {
-      send("error", `${s.name} (${s.obj?.name ?? "全体/レベル"}) ${fn}: ${e}`);
+      send("error", `${s.name} (${s.obj?.name ?? "全体/レベル"}) ${fn}: ${e}`,
+        s.block?.() ? { file: s.id, block: s.block() } : { file: s.id, line: lineOf(e) });
       s.update = undefined;
     };
     try {

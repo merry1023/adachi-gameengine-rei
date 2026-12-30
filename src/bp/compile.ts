@@ -12,7 +12,7 @@ gen.forBlock["procedures_callreturn"] = (block, generator) => {
 };
 
 // 生成するコードが使う名前は、ユーザーの変数名・関数名に使わせない
-gen.addReservedWords("obj,game,dt,loops,need,guard,start,update,o,g,t,running");
+gen.addReservedWords("obj,game,dt,egmBlock,loops,need,guard,start,update,o,g,t,running");
 gen.INFINITE_LOOP_TRAP = "guard();\n"; // 終わらない繰り返しで画面が固まらないように
 
 const HEADER = `// bpファイルから自動生成
@@ -26,7 +26,9 @@ function guard() {
 }
 `;
 
-export function generate(workspace: Blockly.Workspace) {
+/** markを付けると、実行中のブロックを覚えるコードを入れる(エラー移動用) */
+export function generate(workspace: Blockly.Workspace, mark = false) {
+  gen.STATEMENT_PREFIX = mark ? "egmBlock = %1;\n" : null;
   gen.init(workspace);
   waiting = workspace.getAllBlocks(false).some((b) => b.type === "egm_wait" && b.isEnabled());
   const starts: string[] = [], updates: string[] = [];
@@ -48,7 +50,7 @@ export function generate(workspace: Blockly.Workspace) {
   const updateBody = waiting
     ? `  const running = [];\n${updates.map((body, i) => `  if (!running${i}) {\n    running${i} = true;\n    running.push((async () => {\n${body}})().finally(() => { running${i} = false; }));\n  }\n`).join("")}  return Promise.all(running);\n`
     : updates.join("");
-  return HEADER + gen.finish(`${initial}${flags}
+  return HEADER + (mark ? `let egmBlock = "";\n` : "") + gen.finish(`${initial}${flags}
 function start(o, g) {
   ${enter} dt = 0; loops = 0;
 ${startBody}}
@@ -60,11 +62,11 @@ ${updateBody}}
 }
 
 /** 保存されている内容(JSON)を画面なしで読み込んで変換する */
-export function compile(source: string) {
+export function compile(source: string, mark = false) {
   const workspace = new Blockly.Workspace();
   try {
     if (source) Blockly.serialization.workspaces.load(JSON.parse(source), workspace);
-    return generate(workspace);
+    return generate(workspace, mark);
   } finally {
     workspace.dispose();
   }
