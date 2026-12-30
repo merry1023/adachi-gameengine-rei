@@ -217,7 +217,7 @@ export function createEditor(project: Project) {
     return list.flatMap((f): ProjectFile[] => {
       if (f.kind !== "bp") return [f];
       if (!compile || !attached.has(f.id)) return [];
-      try { return [{ ...f, kind: "js", code: compile(f.code ?? "") }]; }
+      try { return [{ ...f, kind: "js", code: compile(f.code ?? "", true) }]; }
       catch (error) { return [{ ...f, kind: "js", code: `throw new Error(${JSON.stringify(`コンパイルできません: ${error}`)});` }]; }
     });
   };
@@ -247,7 +247,7 @@ export function createEditor(project: Project) {
     sounds.setPaused(true);
     play(structuredClone({ objects, files: list, audioInfo: info,
       levelScripts: level.scripts ?? [], globalScripts: project.globalScripts ?? [] }), project.screen,
-      () => sounds.setPaused(!!current && !detached.has("scene")), (text, error) => content.log(text, error));
+      () => sounds.setPaused(!!current && !detached.has("scene")), (text, error, place) => content.log(text, error, place));
   };
   const toolbar = h("div", { className: "toolbar" });
   function renderToolbar() {
@@ -340,7 +340,7 @@ export function createEditor(project: Project) {
   const tabs = h("div", { className: "tabs" });
   const scenePane = h("div", { className: "pane" }, toolbar, viewport.element);
   const codePane = h("div", { className: "pane", hidden: true });
-  interface View { element: HTMLElement; focus(): void; destroy(): void; hide?(): void; show?(): void; unsaved?(): boolean }
+  interface View { element: HTMLElement; focus(): void; destroy(): void; hide?(): void; show?(): void; reveal?(place: { line?: number; block?: string }): void; unsaved?(): boolean }
   const open = new Map<string, View>();
   let current: string | undefined;
   const show = (id?: string) => {
@@ -446,6 +446,12 @@ export function createEditor(project: Project) {
       render();
     },
     open: (f) => openFile(f),
+    jump: (place) => {
+      const f = files.find((x) => x.id === place.file);
+      if (!f) return;
+      openFile(f);
+      open.get(f.id)?.reveal?.(place);
+    },
   });
   const openFile = (f: ProjectFile) => {
     const media = mediaType(f);

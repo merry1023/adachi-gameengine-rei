@@ -27,5 +27,10 @@ export function createCodeView(text: string, onInput: (text: string) => void, on
     })],
   });
   const unwatch = watchCode(view);
-  return { element, focus: () => view.focus(), destroy() { flush(); unwatch(); view.destroy(); element.remove(); } };
+  const reveal = ({ line }: { line?: number }) => {
+    if (!line) return;
+    const at = view.state.doc.line(Math.min(line, view.state.doc.lines));
+    view.dispatch({ selection: { anchor: at.from, head: at.to }, effects: EditorView.scrollIntoView(at.from, { y: "center" }) });
+  };
+  return { element, reveal, focus: () => view.focus(), destroy() { flush(); unwatch(); view.destroy(); element.remove(); } };
 }

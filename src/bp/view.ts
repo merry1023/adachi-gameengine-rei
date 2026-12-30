@@ -106,6 +106,13 @@ export function createBpView(element: HTMLElement, file: ProjectFile, onChange: 
 
   return {
     focus: () => Blockly.svgResize(ws),
+    reveal({ block }: { block?: string }) {
+      const found = block ? ws.getBlockById(block) : null;
+      if (!found) return;
+      Blockly.svgResize(ws);
+      ws.centerOnBlock(found.id);
+      found.select();
+    },
     hide() { menu.close(); Blockly.hideChaff(); },
     destroy() {
       flush();
