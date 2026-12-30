@@ -1,11 +1,11 @@
 export interface ProjectFile {
   id: string;
   name: string;
-  kind: "folder" | "js" | "asset";
+  kind: "folder" | "js" | "bp" | "asset"; // bp=ビジュアルプログラミング
   data?: string; // インポートしたファイル(data URL)
   blob?: string; // 保存先のID(storage.tsが使う)
   parent?: string;
-  code?: string;
+  code?: string; // jsはソース、bpはブロックの内容(JSON)
 }
 
 export type Media = "image" | "audio" | "video" | "model" | "text";

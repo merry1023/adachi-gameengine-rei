@@ -203,11 +203,34 @@ export function createEditor(project: Project) {
     ...Object.entries(SHAPES).map(([value, label]) => h("option", { value }, label)));
   adder.onchange = () => { add(adder.value as Shape); adder.value = ""; };
 
-  const startPlay = () => {
+  /** 付けてあるbpをjsに変換する。失敗した場合は、再生画面のログにエラーを出す */
+  const compiled = async (list: ProjectFile[]) => {
+    const attached = new Set([...(project.globalScripts ?? []), ...(level.scripts ?? []), ...objects.flatMap((o) => o.scripts ?? [])]);
+    const needed = list.some((f) => f.kind === "bp" && attached.has(f.id));
+    const compile = needed ? (await import("../bp/compile")).compile : undefined;
+    return list.flatMap((f): ProjectFile[] => {
+      if (f.kind !== "bp") return [f];
+      if (!compile || !attached.has(f.id)) return [];
+      try { return [{ ...f, kind: "js", code: compile(f.code ?? "") }]; }
+      catch (error) { return [{ ...f, kind: "js", code: `throw new Error(${JSON.stringify(`コンパイルできません: ${error}`)});` }]; }
+    });
+  };
+  let starting = false;
+  const startPlay = async () => {
+    if (starting) return;
+    starting = true;
     const used = new Set(objects.map((o) => o.asset));
     const folders = new Set(files.filter((f) => used.has(f.id) && mediaType(f) === "model").map((f) => f.parent));
+    let list: ProjectFile[];
+    try {
+      list = await compiled(files.filter((f) => f.kind === "js" || f.kind === "bp" || used.has(f.id) || (f.kind === "asset" && folders.has(f.parent))));
+    } catch {
+      return report("再生の準備ができませんでした。ページを再読み込みしてください。");
+    } finally {
+      starting = false;
+    }
     sounds.setPaused(true);
-    play(structuredClone({ objects, files: files.filter((f) => f.kind === "js" || used.has(f.id) || (f.kind === "asset" && folders.has(f.parent))),
+    play(structuredClone({ objects, files: list,
       levelScripts: level.scripts ?? [], globalScripts: project.globalScripts ?? [] }), project.screen,
       () => sounds.setPaused(!!current));
   };
@@ -338,6 +361,43 @@ export function createEditor(project: Project) {
       return h("span", {}, tab(files.find((f) => f.id === id)!.name, id), x);
     }));
   }
+  /** 手動コンパイル。同じフォルダの「名前.js」に書き出す */
+  const exportJs = async (bp: ProjectFile) => {
+    try {
+      const { compile } = await import("../bp/compile");
+      const code = compile(bp.code ?? "");
+      const name = bp.name.replace(/\.bp$/i, "") + ".js";
+      const existing = files.find((f) => f.kind === "js" && f.parent === bp.parent && f.name === name);
+      if (existing) {
+        if (!(await dialog(`「${name}」を上書きしますか?`, "上書きする", h("p", {}, "このjsを直接直した内容は失われます。")))) return;
+        if (open.has(existing.id)) await close(existing.id, true); // 開いている古い内容で戻さない
+        existing.code = code;
+      } else {
+        files.push({ id: crypto.randomUUID(), name: uniqueName(files, name, bp.parent), kind: "js", parent: bp.parent, code });
+      }
+      save();
+      content.render();
+      renderInspector();
+      report(`「${name}」に書き出しました`);
+    } catch (error) {
+      report(`コンパイルできませんでした: ${error}`);
+    }
+  };
+  // Blocklyは大きいので、bpを開くときに読み込む
+  const bpView = (f: ProjectFile): View => {
+    const element = h("div", { className: "preview bp" }, h("p", { className: "note" }, "読み込み中…"));
+    let inner: Omit<View, "element"> | undefined, closed = false;
+    import("../bp/view").then(({ createBpView }) => {
+      if (closed) return;
+      inner = createBpView(element, f, () => { save(); content.render(); }, () => void exportJs(f));
+    }).catch(() => element.replaceChildren(h("p", { className: "note" }, "読み込めませんでした。ページを再読み込みしてください。")));
+    return {
+      element,
+      focus: () => inner?.focus(),
+      hide: () => inner?.hide?.(),
+      destroy() { closed = true; inner?.destroy(); element.remove(); },
+    };
+  };
   // 3Dファイルの読み込み処理は大きいので、開くときに読み込む
   const modelView = (f: ProjectFile): View => {
     const element = h("div", { className: "preview" }, h("p", { className: "note" }, "読み込み中…"));
@@ -367,10 +427,11 @@ export function createEditor(project: Project) {
     },
     open: (f) => {
       const media = mediaType(f);
-      if (f.kind !== "js" && !(media && f.data !== undefined)) return;
+      if (f.kind !== "js" && f.kind !== "bp" && !(media && f.data !== undefined)) return;
       if (!open.has(f.id)) {
         const changed = () => { save(); content.render(); };
-        const view: View = media === "text" ? createTextView(f, changed)
+        const view: View = f.kind === "bp" ? bpView(f)
+          : media === "text" ? createTextView(f, changed)
           : media === "model" ? modelView(f)
           : media ? createPreview(f, media, {
           overwrite: (data) => { f.data = data; save(); content.render(); },
@@ -438,7 +499,7 @@ export function createEditor(project: Project) {
       ["フォルダへの保存を許可", supported ? folderAction(allowFolder) : undefined],
       ["フォルダへの保存をやめる", supported ? () => void clearFolder().then(() => report("フォルダへの保存を解除しました")) : undefined]]],
   ], abort.signal);
-  menubar.append(button("▶ 再生", startPlay, "primary"));
+  menubar.append(button("▶ 再生", () => void startPlay(), "primary"));
   const element = h("div", { className: "editor" }, popup.element, menubar,
     nav, h("section", {}, tabs, scenePane, codePane), inspector, content.element);
   const splitters = createSplitters(element, { nav, aside: inspector, content: content.element });

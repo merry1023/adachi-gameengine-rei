@@ -1,0 +1,106 @@
+// 追加メニューの中身。categoryは何段でも入れ子にできる
+import * as Blockly from "blockly/core";
+
+type State = Blockly.serialization.blocks.State;
+export type Entry =
+  | { label: string; children: () => Entry[] }
+  | { label: string; block: State }
+  | { label: string; action: () => void };
+
+const folder = (label: string, ...list: Entry[]) => ({ label, children: () => list });
+const num = (n: number) => ({ shadow: { type: "math_number", fields: { NUM: n } } });
+const str = (s: string) => ({ shadow: { type: "text", fields: { TEXT: s } } });
+const me = { shadow: { type: "egm_self" } };
+const item = (label: string, type: string, rest: Omit<State, "type"> = {}): Entry => ({ label, block: { type, ...rest } });
+const xyz = (label: string, type: string, n = 0) => item(label, type, { inputs: { T: me, X: num(n), Y: num(n), Z: num(n) } });
+
+export function catalog(ws: Blockly.WorkspaceSvg): Entry[] {
+  const variables = (): Entry[] => [
+    { label: "＋ 変数を作る", action: () => Blockly.Variables.createVariableButtonHandler(ws) },
+    ...ws.getVariableMap().getAllVariables().map((v) => {
+      const fields = { VAR: { id: v.getId() } };
+      return folder(v.getName(),
+        item(`${v.getName()} を〜にする`, "variables_set", { fields, inputs: { VALUE: num(0) } }),
+        item(`${v.getName()} を〜増やす`, "math_change", { fields, inputs: { DELTA: num(1) } }),
+        item(`${v.getName()} の値`, "variables_get", { fields }));
+    }),
+  ];
+  const functions = (): Entry[] => {
+    const [plain, returning] = Blockly.Procedures.allProcedures(ws);
+    const call = (type: string) => ([name, params]: [string, string[], boolean]) =>
+      item(`${name} を呼ぶ`, type, { extraState: { name, params } });
+    return [
+      item("関数を作る", "procedures_defnoreturn"),
+      item("値を返す関数を作る", "procedures_defreturn"),
+      ...plain.map(call("procedures_callnoreturn")),
+      ...returning.map(call("procedures_callreturn")),
+    ];
+  };
+
+  return [
+    folder("イベント",
+      item("開始したとき", "egm_start"),
+      item("毎フレーム", "egm_update"),
+      item("前のフレームからの秒数", "egm_dt")),
+    folder("入力",
+      folder("キーボード", item("キーが押されている", "egm_key"))),
+    folder("オブジェクト",
+      folder("対象",
+        item("このオブジェクト", "egm_self"),
+        item("名前で探す", "egm_find", { inputs: { NAME: str("立方体") } })),
+      folder("動かす",
+        folder("移動", xyz("移動する", "egm_move"), xyz("位置を決める", "egm_set_position")),
+        folder("回転",
+          item("軸を指定して回転する", "egm_rotate", { fields: { AXIS: "y" }, inputs: { T: me, DEG: num(90) } }),
+          xyz("回転を決める", "egm_set_rotation")),
+        folder("大きさ", xyz("拡大率を決める", "egm_set_scale", 1))),
+      folder("調べる", item("位置・回転・拡大率", "egm_get", { inputs: { T: me } })),
+      folder("見た目", item("表示する・隠す", "egm_visible", { inputs: { T: me } }))),
+    folder("制御",
+      folder("条件",
+        item("もし", "controls_if"),
+        item("もし・でなければ", "controls_if", { extraState: { hasElse: true } })),
+      folder("繰り返し",
+        item("回数を指定して繰り返す", "controls_repeat_ext", { inputs: { TIMES: num(10) } }),
+        item("条件の間繰り返す", "controls_whileUntil"),
+        item("数を数えながら繰り返す", "controls_for", { inputs: { FROM: num(1), TO: num(10), BY: num(1) } }),
+        item("繰り返しを抜ける・次へ進む", "controls_flow_statements"))),
+    folder("計算",
+      folder("数値",
+        item("数", "math_number"),
+        item("足し算などの四則演算", "math_arithmetic", { inputs: { A: num(1), B: num(1) } }),
+        item("割った余り", "math_modulo", { inputs: { DIVIDEND: num(10), DIVISOR: num(3) } }),
+        item("平方根・絶対値など", "math_single", { inputs: { NUM: num(9) } }),
+        item("四捨五入・切り上げ・切り捨て", "math_round", { inputs: { NUM: num(3.1) } }),
+        item("三角関数", "math_trig", { inputs: { NUM: num(45) } }),
+        item("円周率などの定数", "math_constant"),
+        item("範囲内に収める", "math_constrain", { inputs: { VALUE: num(50), LOW: num(1), HIGH: num(100) } })),
+      folder("乱数",
+        item("整数の乱数", "math_random_int", { inputs: { FROM: num(1), TO: num(100) } }),
+        item("0〜1の乱数", "math_random_float")),
+      folder("論理",
+        item("比較", "logic_compare"),
+        item("かつ・または", "logic_operation"),
+        item("〜ではない", "logic_negate"),
+        item("真・偽", "logic_boolean"),
+        item("条件で値を選ぶ", "logic_ternary"))),
+    folder("文字とリスト",
+      folder("文字",
+        item("文字", "text"),
+        item("文字をつなげる", "text_join"),
+        item("文字の長さ", "text_length")),
+      folder("リスト",
+        item("リストを作る", "lists_create_with"),
+        item("リストの長さ", "lists_length"),
+        item("リストから取り出す", "lists_getIndex"),
+        item("リストを書き換える", "lists_setIndex"))),
+    folder("変数",
+      { label: "このスクリプトの変数", children: variables },
+      folder("ゲーム全体の変数",
+        item("ゲーム変数を決める", "egm_set_shared", { inputs: { NAME: str("score"), VALUE: num(0) } }),
+        item("ゲーム変数を増やす", "egm_change_shared", { inputs: { NAME: str("score"), VALUE: num(1) } }),
+        item("ゲーム変数の値", "egm_get_shared", { inputs: { NAME: str("score") } }))),
+    { label: "関数", children: functions },
+    folder("ログ", item("ログに出す", "egm_log", { inputs: { TEXT: str("こんにちは") } })),
+  ];
+}
