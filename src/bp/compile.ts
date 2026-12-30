@@ -31,25 +31,27 @@ export function generate(workspace: Blockly.Workspace, mark = false) {
   gen.STATEMENT_PREFIX = mark ? "egmBlock = %1;\n" : null;
   gen.init(workspace);
   waiting = workspace.getAllBlocks(false).some((b) => b.type === "egm_wait" && b.isEnabled());
-  const starts: string[] = [], updates: string[] = [];
+  const starts: string[] = [], updates: { body: string; again: boolean }[] = [];
   for (const block of workspace.getTopBlocks(true)) {
     if (!block.isEnabled()) continue;
     if (block.type === "egm_start") starts.push(gen.statementToCode(block, "DO"));
-    else if (block.type === "egm_update") updates.push(gen.statementToCode(block, "DO"));
+    else if (block.type === "egm_update") updates.push({ body: gen.statementToCode(block, "DO"), again: block.getFieldValue("AGAIN") === "TRUE" });
     else if (block.type.startsWith("procedures_def")) gen.blockToCode(block); // 関数の定義
   }
   const definitions = (gen as unknown as { definitions_: Record<string, string> }).definitions_;
   if (waiting) for (const key in definitions) if (key.startsWith("%")) definitions[key] = definitions[key].replace(/^function /m, "async function ");
   const initial = workspace.getVariableMap().getAllVariables().map((v) => `${gen.getVariableName(v.getId())} = 0;\n`).join("");
   const enter = "obj = o; game = g;";
-  // 待つ場合は、イベントのブロックごとに別々に進める。毎フレームは前の回が終わるまで次を始めない
+  // 待つ場合は、イベントのブロックごとに別々に進める。毎フレームは、チェックがなければ前の回が終わるまで次を始めない
   const startBody = waiting
     ? `  return Promise.all([${starts.map((body) => `(async () => {\n${body}})()`).join(", ")}]);\n`
     : starts.join("");
-  const flags = waiting ? updates.map((_, i) => `let running${i} = false;\n`).join("") : "";
+  const flags = waiting ? updates.map((u, i) => (u.again ? "" : `let running${i} = false;\n`)).join("") : "";
   const updateBody = waiting
-    ? `  const running = [];\n${updates.map((body, i) => `  if (!running${i}) {\n    running${i} = true;\n    running.push((async () => {\n${body}})().finally(() => { running${i} = false; }));\n  }\n`).join("")}  return Promise.all(running);\n`
-    : updates.join("");
+    ? `  const running = [];\n${updates.map(({ body, again }, i) => again
+      ? `  running.push((async () => {\n${body}})());\n`
+      : `  if (!running${i}) {\n    running${i} = true;\n    running.push((async () => {\n${body}})().finally(() => { running${i} = false; }));\n  }\n`).join("")}  return Promise.all(running);\n`
+    : updates.map((u) => u.body).join("");
   return HEADER + (mark ? `let egmBlock = "";\n` : "") + gen.finish(`${initial}${flags}
 function start(o, g) {
   ${enter} dt = 0; loops = 0;

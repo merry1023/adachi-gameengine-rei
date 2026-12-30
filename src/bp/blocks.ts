@@ -28,7 +28,10 @@ const xyz = (type: string, head: string, tail: string) => ({
 
 Blockly.common.defineBlocksWithJsonArray([
   event("egm_start", "開始したとき"),
-  event("egm_update", "毎フレーム"),
+  // AGAIN: 前の回が「秒待つ」で終わっていなくても、次のフレームでまた始めるか
+  { ...event("egm_update", "毎フレーム"), message0: "毎フレーム 実行中でも次を始める %1 %2 %3",
+    args0: [{ type: "field_checkbox", name: "AGAIN", checked: false }, { type: "input_dummy" }, { type: "input_statement", name: "DO" }],
+    tooltip: "チェックすると、前の回が待っている間も、次のフレームで同じ処理をもう一度始めます" },
   { type: "egm_dt", message0: "前のフレームからの秒数", output: "Number", colour: 45 },
   { type: "egm_key", message0: "%1 キーが押されている", args0: [dropdown("KEY", KEYS)], output: "Boolean", colour: 180 },
   { type: "egm_self", message0: "このオブジェクト", output: "Object", colour: 210 },

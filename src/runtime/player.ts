@@ -95,6 +95,7 @@ async function run(data: GameData) {
   // エラーが出たスクリプトは止める(毎フレーム同じエラーが出ないように)
   const call = (s: Instance, fn: "start" | "update", dt?: number) => {
     const fail = (e: unknown) => {
+      if (fn === "update" && !s.update) return; // 止めた後に届いたエラー
       send("error", `${s.name} (${s.obj?.name ?? "全体/レベル"}) ${fn}: ${e}`,
         s.block?.() ? { file: s.id, block: s.block() } : { file: s.id, line: lineOf(e) });
       s.update = undefined;
