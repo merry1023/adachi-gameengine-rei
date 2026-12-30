@@ -6,6 +6,7 @@ import { createCodeView } from "./code";
 import { createMenubar, type MenuItem } from "./menubar";
 import { projectSettings } from "./settings";
 import { codeStyleSettings } from "./codestyle";
+import { restoreDialog } from "./restore";
 import { openSearch } from "./search";
 import { createContent, loadTileView, type TileView } from "./content";
 import { createPreview } from "./preview";
@@ -566,7 +567,7 @@ export function createEditor(project: Project) {
   };
   const menubar = createMenubar([
     ["ファイル", () => [["ホームへ戻る", () => { location.hash = ""; }]]],
-    ["編集", () => [["検索(Ctrl+P)", search], ["元に戻す", () => travel(past, future)], ["やり直し", () => travel(future, past)],
+    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索(Ctrl+P)", search], ["元に戻す", () => travel(past, future)], ["やり直し", () => travel(future, past)],
       ["複製", selected.length && !viewport.editing ? duplicate : undefined], ["削除", selected.length && !viewport.editing ? remove : undefined]]],
     ["プロジェクト設定", () => [["設定を開く", async () => { if (await projectSettings(project)) { document.querySelector("h1")!.textContent = project.name; backup(); } }]]],
     ["UI", () => [["UIエディタ(準備中)"]]],

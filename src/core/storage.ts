@@ -7,11 +7,12 @@ let db: Promise<IDBDatabase> | undefined;
 
 function open() {
   return (db ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open("easygame-maker", 2);
+    const req = indexedDB.open("easygame-maker", 3);
     req.onupgradeneeded = () => {
       const names = req.result.objectStoreNames;
       if (!names.contains("projects")) req.result.createObjectStore("projects", { keyPath: "id" });
       if (!names.contains("blobs")) req.result.createObjectStore("blobs");
+      if (!names.contains("backups")) req.result.createObjectStore("backups", { keyPath: ["id", "at"] });
     };
     req.onsuccess = () => {
       req.result.onversionchange = () => req.result.close();
@@ -41,6 +42,49 @@ const enqueue = <T>(job: () => Promise<T>) => {
   return result;
 };
 
+// 自動バックアップ: 上書きする前の状態を、5分以上あけて20件まで残す
+export interface Backup { id: string; at: number; saved: number; project: Project }
+const INTERVAL = 5 * 60 * 1000;
+const KEEP = 20;
+const rangeOf = (id: string) => IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]);
+
+/** forceなら間隔に関係なく残す */
+function keepBackup(tx: IDBTransaction, id: string, force = false) {
+  const backups = tx.objectStore("backups");
+  const old = tx.objectStore("projects").get(id);
+  old.onsuccess = () => {
+    if (!old.result) return;
+    const all = backups.getAll(rangeOf(id));
+    all.onsuccess = () => {
+      const list = all.result as Backup[];
+      const newest = Math.max(0, ...list.map((b) => b.saved));
+      if (!force && Date.now() - newest < INTERVAL) return;
+      backups.put({ id, at: old.result.updatedAt, saved: Date.now(), project: old.result });
+      const others = list.filter((b) => b.at !== old.result.updatedAt);
+      others.slice(0, Math.max(0, others.length - KEEP + 1)).forEach((b) => backups.delete([id, b.at]));
+    };
+  };
+}
+
+/** 新しい順 */
+export async function listBackups(id: string) {
+  await queue;
+  const list = await wait<Backup[]>((await open()).transaction("backups").objectStore("backups").getAll(rangeOf(id)));
+  return list.reverse();
+}
+
+/** 今の状態を残してから、バックアップの状態に戻す */
+export function restoreBackup(backup: Backup) {
+  return enqueue(async () => {
+    const tx = (await open()).transaction(["projects", "backups"], "readwrite");
+    const finished = done(tx);
+    keepBackup(tx, backup.id, true);
+    // 上の読み込みが先に発行されているので、上書き前の状態が残る
+    tx.objectStore("projects").put({ ...backup.project, updatedAt: Date.now() });
+    await finished;
+  });
+}
+
 export function saveProject(p: Project) {
   // 呼ばれた時点の内容を控える(素材の文字列はコピーしない)
   const snapshot: Project = { ...p, levels: structuredClone(p.levels), files: p.files?.map((f) => ({ ...f })), updatedAt: Date.now() };
@@ -59,7 +103,8 @@ export function saveProject(p: Project) {
       f.blob = id;
       delete f.data;
     }
-    const tx = base.transaction(["projects", "blobs"], "readwrite");
+    const tx = base.transaction(["projects", "blobs", "backups"], "readwrite");
+    keepBackup(tx, snapshot.id);
     for (const [id, blob] of added) tx.objectStore("blobs").put(blob, id);
     tx.objectStore("projects").put(snapshot);
     await done(tx);
@@ -102,15 +147,21 @@ export async function listProjects() {
 /** プロジェクトを消し、どこからも使われなくなった素材の本体も消す */
 export function deleteProject(id: string) {
   return enqueue(async () => {
-    const tx = (await open()).transaction(["projects", "blobs"], "readwrite");
+    const tx = (await open()).transaction(["projects", "blobs", "backups"], "readwrite");
     const done_ = done(tx);
     const projects = tx.objectStore("projects"), blobs = tx.objectStore("blobs");
     projects.delete(id);
+    const backups = tx.objectStore("backups");
+    backups.delete(rangeOf(id));
     const all = projects.getAll();
     all.onsuccess = () => {
-      const used = new Set((all.result as Project[]).flatMap((p) => p.files ?? []).map((f) => f.blob));
-      const keys = blobs.getAllKeys();
-      keys.onsuccess = () => keys.result.forEach((key) => used.has(key as string) || blobs.delete(key));
+      const kept = backups.getAll();
+      kept.onsuccess = () => {
+        const projectsLeft = [...(all.result as Project[]), ...(kept.result as Backup[]).map((b) => b.project)];
+        const used = new Set(projectsLeft.flatMap((p) => p.files ?? []).map((f) => f.blob));
+        const keys = blobs.getAllKeys();
+        keys.onsuccess = () => keys.result.forEach((key) => used.has(key as string) || blobs.delete(key));
+      };
     };
     await done_;
   });
