@@ -1,3 +1,5 @@
+import { createObject } from "./scene";
+
 export interface Level { id: string; name: string; objects: unknown[] }
 
 export interface Project {
@@ -12,7 +14,7 @@ export interface Project {
 }
 
 export function createProject(name: string): Project {
-  const level: Level = { id: crypto.randomUUID(), name: "レベル1", objects: [] };
+  const level: Level = { id: crypto.randomUUID(), name: "レベル1", objects: [createObject("box")] };
   return {
     formatVersion: 1, id: crypto.randomUUID(), name, description: "",
     screen: { width: 1280, height: 720 },

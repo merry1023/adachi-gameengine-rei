@@ -94,3 +94,6 @@ TypeScript + Vite / Three.js（VRMは three-vrm）/ CodeMirror / Blockly / JSZip
 - ブロック型（Blockly）。JavaScriptへの一方通行の変換
 - ＋ボタンか右クリックで、検索欄とジャンル別の追加メニューを表示
 - ブロック上の右クリックは、複製・削除などの操作メニュー
+
+## 15. 今後の構想
+- 新規作成時に「ゲーム」か「3Dモデリング」を選べるようにする

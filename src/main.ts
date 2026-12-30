@@ -1,24 +1,24 @@
 import { getProject } from "./core/storage";
 import { h } from "./editor/dom";
 import { renderHome } from "./editor/home";
-import { createViewport } from "./editor/viewport";
+import { createEditor } from "./editor/editor";
 import "./style.css";
 
 const root = document.getElementById("app")!;
 
-let viewport: ReturnType<typeof createViewport> | undefined;
+let editor: ReturnType<typeof createEditor> | undefined;
 
 async function route() {
-  viewport?.dispose();
-  viewport = undefined;
+  editor?.dispose();
+  editor = undefined;
   try {
     const id = location.hash.match(/^#edit-(.+)$/)?.[1];
     const project = id && (await getProject(id));
     if (!project) return await renderHome(root);
     const header = h("header", {}, h("a", { href: "#" }, "ホームへ戻る"), h("h1", {}, project.name));
     try {
-      viewport = createViewport();
-      root.replaceChildren(header, viewport.element);
+      editor = createEditor(project);
+      root.replaceChildren(header, editor.element);
     } catch {
       root.replaceChildren(header, h("p", { className: "empty" },
         "3D表示を開始できませんでした。ブラウザのWebGL(ハードウェアアクセラレーション)を確認してください。"));
