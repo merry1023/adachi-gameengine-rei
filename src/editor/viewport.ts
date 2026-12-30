@@ -33,6 +33,8 @@ interface Events {
   onEditChange(): void;
   onContext(id: string | undefined, x: number, y: number): void;
   onDropFile(fileId: string, position: Vec3): void;
+  /** 毎フレーム、カメラの位置を知らせる */
+  onFrame(camera: THREE.Vector3, meshOf: (id: string) => THREE.Object3D | undefined): void;
 }
 
 export function createViewport(events: Events) {
@@ -192,7 +194,7 @@ export function createViewport(events: Events) {
       mode, view,
     ];
     else lines = [
-      selected.length ? `${selected.length}個を選択中 / 右クリック: メニュー${objects.some((o) => o.type === "sound" && selected.includes(o.id)) ? "(ミュート)" : ""}` : "",
+      selected.length ? `${selected.length}個を選択中 / 右クリック: メニュー${objects.some((o) => o.type === "sound" && selected.includes(o.id)) ? "(ミュート・距離減衰)" : ""}` : "",
       "クリック: 選択 / Shift+クリック: 複数選択 / ドラッグ: 四角で選択",
       ...(selected.length ? [objectMode ? "G: 移動 / R: 回転 / S: 拡大縮小 / Ctrl+D: 複製 / Delete: 削除" : "ハンドルをドラッグ: 変形 / Ctrl+D: 複製 / Delete: 削除"] : []),
       mode, view,
@@ -487,6 +489,7 @@ export function createViewport(events: Events) {
     camera.position.setFromSphericalCoords(distance, Math.PI / 2 - pitch, yaw).add(target_);
     camera.lookAt(target_);
     camera.updateMatrix();
+    events.onFrame(camera.position, (id) => meshes.get(id));
     renderer.render(scene, camera);
   });
 

@@ -1,18 +1,26 @@
 import { javascript } from "@codemirror/lang-javascript";
 import { basicSetup, EditorView } from "codemirror";
-import type { ProjectFile } from "../core/files";
 import { h } from "./dom";
 
-export function createCodeView(file: ProjectFile, onChange: () => void) {
+/** onInputは入力のたび、onSaveは少し手が止まったときに呼ぶ */
+export function createCodeView(text: string, onInput: (text: string) => void, onSave: () => void, js = true) {
   const element = h("div", { className: "code" });
   let timer = 0;
-  const flush = () => { if (timer) { clearTimeout(timer); timer = 0; onChange(); } };
+  let pending: string | undefined;
+  const flush = () => {
+    if (pending === undefined) return;
+    clearTimeout(timer);
+    onInput(pending);
+    pending = undefined;
+    onSave();
+  };
   const view = new EditorView({
-    doc: file.code ?? "",
+    doc: text,
     parent: element,
-    extensions: [basicSetup, javascript(), EditorView.updateListener.of((u) => {
+    extensions: [basicSetup, js ? javascript() : EditorView.lineWrapping, EditorView.updateListener.of((u) => {
       if (!u.docChanged) return;
-      file.code = u.state.doc.toString();
+      pending = u.state.doc.toString();
+      if (js) onInput(pending); // 再生にすぐ反映する
       clearTimeout(timer);
       timer = window.setTimeout(flush, 400);
     })],

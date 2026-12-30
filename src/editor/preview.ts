@@ -8,7 +8,7 @@ interface Actions {
   copy(data: string, name: string): string;
 }
 
-export function createPreview(file: ProjectFile, media: Media, actions: Actions) {
+export function createPreview(file: ProjectFile, media: Exclude<Media, "model" | "text">, actions: Actions) {
   return media === "image" ? imageView(file, actions) : playerView(file, media);
 }
 

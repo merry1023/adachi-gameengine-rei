@@ -12,11 +12,11 @@ interface Options {
 
 export const FILE_DRAG = "application/x-egm-file";
 const MAX_IMPORT = 10 * 1024 * 1024;
-const ICONS = { image: "🖼️", audio: "🎵", video: "🎬" };
+const ICONS = { image: "🖼️", audio: "🎵", video: "🎬", model: "🧊", text: "📄" };
 const icon = (f: ProjectFile) => {
   if (f.kind !== "asset") return f.kind === "folder" ? "📁" : "📜";
   const media = mediaType(f);
-  return media ? ICONS[media] : /\.(glb|gltf|obj|fbx|vrm)$/i.test(f.name) ? "🧊" : "📄";
+  return media ? ICONS[media] : "📄";
 };
 
 const VIEW_STORE = "egm-content-view";
