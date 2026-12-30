@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { TransformControls } from "three/addons/controls/TransformControls.js";
+import type { SceneObject, Vec3 } from "../core/scene";
+import { applyObject, createMesh } from "../runtime/shapes";
 import { button, dialog, h } from "./dom";
 
 const KEY_STORE = "egm-camera-keys";
@@ -14,7 +17,13 @@ function loadKeys(): Record<Action, string> {
 }
 
 /** 3Dビューを作る。戻り値の dispose は画面を離れるときに呼ぶ */
-export function createViewport() {
+export type Mode = "translate" | "rotate" | "scale";
+interface Events {
+  onSelect(id?: string): void;
+  onTransform(id: string, t: { position: Vec3; rotation: Vec3; scale: Vec3 }): void;
+}
+
+export function createViewport(events: Events) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   const canvas = renderer.domElement;
@@ -22,11 +31,9 @@ export function createViewport() {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x2b313c);
-  const cube = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0x4a90d9 }));
-  cube.position.y = 0.5;
   const sun = new THREE.DirectionalLight(0xffffff, 2);
   sun.position.set(3, 6, 4);
-  scene.add(new THREE.GridHelper(20, 20, 0x8892a6, 0x485164), new THREE.AxesHelper(2), cube,
+  scene.add(new THREE.GridHelper(20, 20, 0x8892a6, 0x485164), new THREE.AxesHelper(2),
     new THREE.HemisphereLight(0xffffff, 0x333844, 1.5), sun);
 
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
@@ -36,6 +43,35 @@ export function createViewport() {
   let keys = loadKeys();
   const held = new Set<string>();
   let active = false;
+
+  const meshes = new Map<string, THREE.Mesh>();
+  const gizmo = new TransformControls(camera, canvas); // 自前のpointer処理より先に登録する
+  scene.add(gizmo.getHelper());
+  let gizmoUsed = false;
+  gizmo.addEventListener("mouseDown", () => (gizmoUsed = true));
+  gizmo.addEventListener("mouseUp", () => {
+    const m = gizmo.object;
+    if (!m) return;
+    const deg = (r: number) => +THREE.MathUtils.radToDeg(r).toFixed(3);
+    events.onTransform(m.name, {
+      position: m.position.toArray(), scale: m.scale.toArray(),
+      rotation: [deg(m.rotation.x), deg(m.rotation.y), deg(m.rotation.z)],
+    });
+  });
+  const remove = (id: string, m: THREE.Mesh) => {
+    if (gizmo.object === m) gizmo.detach();
+    scene.remove(m);
+    m.geometry.dispose();
+    (m.material as THREE.Material).dispose();
+    meshes.delete(id);
+  };
+  let press: { x: number; y: number } | undefined;
+  const pick = (e: PointerEvent) => {
+    const r = canvas.getBoundingClientRect();
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+    events.onSelect(ray.intersectObjects([...meshes.values()], false)[0]?.object.name);
+  };
 
   const hint = h("p", { className: "hint" });
   const setActive = (on: boolean) => {
@@ -83,7 +119,11 @@ export function createViewport() {
   canvas.addEventListener("pointerleave", () => (hover = false), { signal });
   canvas.addEventListener("mousedown", (e) => e.button === 1 && e.preventDefault(), { signal });
   canvas.addEventListener("pointerdown", (e) => {
-    if (e.button === 0) { canvas.focus(); setActive(true); }
+    if (e.button === 0) {
+      canvas.focus();
+      setActive(true);
+      press = !space && !gizmoUsed ? { x: e.clientX, y: e.clientY } : undefined;
+    }
     if (e.button === 1 || (e.button === 0 && space)) {
       e.preventDefault();
       canvas.setPointerCapture(e.pointerId);
@@ -103,6 +143,12 @@ export function createViewport() {
       pitch = THREE.MathUtils.clamp(pitch + dy * 0.006, -1.5, 1.5);
     }
   }, { signal });
+  canvas.addEventListener("pointerup", (e) => {
+    if (e.button !== 0) return;
+    if (press && !gizmoUsed && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) pick(e);
+    press = undefined;
+    gizmoUsed = false;
+  }, { signal });
   canvas.addEventListener("lostpointercapture", () => (drag = undefined), { signal });
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
@@ -112,17 +158,17 @@ export function createViewport() {
   canvas.addEventListener("blur", () => setActive(false), { signal });
 
   addEventListener("keydown", (e) => {
-    if (e.code === "Space" && (hover || active)) { space = true; e.preventDefault(); }
+    if (e.code === "Space" && (hover || active)) { space = true; gizmo.enabled = false; e.preventDefault(); }
     if (!active) return;
     if (e.code === "Escape") return setActive(false);
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (Object.values(keys).includes(e.code)) { held.add(e.code); e.preventDefault(); }
   }, { signal });
   addEventListener("keyup", (e) => {
-    if (e.code === "Space") space = false;
+    if (e.code === "Space") { space = false; gizmo.enabled = true; }
     held.delete(e.code);
   }, { signal });
-  addEventListener("blur", () => { space = false; held.clear(); }, { signal });
+  addEventListener("blur", () => { space = false; gizmo.enabled = true; held.clear(); }, { signal });
 
   new ResizeObserver(() => {
     const { clientWidth: w, clientHeight: ht } = wrap;
@@ -149,7 +195,19 @@ export function createViewport() {
 
   return {
     element: wrap,
+    setMode: (mode: Mode) => gizmo.setMode(mode),
+    sync(objects: SceneObject[], selected?: string) {
+      for (const [id, m] of meshes) if (!objects.some((o) => o.id === id)) remove(id, m);
+      for (const o of objects) {
+        let m = meshes.get(o.id);
+        if (!m) { m = createMesh(o.type); meshes.set(o.id, m); scene.add(m); }
+        applyObject(m, o);
+      }
+      const target = selected ? meshes.get(selected) : undefined;
+      if (target) gizmo.attach(target); else gizmo.detach();
+    },
     dispose() {
+      gizmo.dispose();
       abort.abort();
       renderer.setAnimationLoop(null);
       scene.traverse((o) => {
