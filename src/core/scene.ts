@@ -12,6 +12,7 @@ export interface SceneObject {
   rotation: Vec3; // 度
   scale: Vec3;
   color: string;
+  scripts?: string[];
 }
 
 export function createObject(type: Shape): SceneObject {

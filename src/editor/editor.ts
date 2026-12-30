@@ -1,6 +1,9 @@
 import { createObject, isSceneObject, SHAPES, type SceneObject, type Shape, type Vec3 } from "../core/scene";
 import type { Project } from "../core/project";
 import { saveProject } from "../core/storage";
+import { attachBox } from "./attach";
+import { openCode } from "./code";
+import { createContent } from "./content";
 import { button, h } from "./dom";
 import { createViewport, type Mode } from "./viewport";
 
@@ -11,6 +14,26 @@ export function createEditor(project: Project) {
   const past: string[] = [], future: string[] = [];
   const status = h("span", { role: "status" });
 
+  const files = (project.files ??= []);
+  const snapshot = () => JSON.stringify([objects, level.scripts ?? [], project.globalScripts ?? []]);
+  const record = () => {
+    past.push(snapshot());
+    if (past.length > 100) past.shift();
+    future.length = 0;
+  };
+  const setShared = (key: "level" | "global", ids: string[]) => {
+    record();
+    if (key === "level") level.scripts = ids;
+    else project.globalScripts = ids;
+    save();
+    render();
+  };
+  const usage = (id: string) => [
+    ...(project.globalScripts?.includes(id) ? ["ゲーム全体"] : []),
+    ...project.levels.filter((l) => l.scripts?.includes(id)).map((l) => l.name),
+    ...project.levels.flatMap((l) => l.objects.filter(isSceneObject).filter((x) => x.scripts?.includes(id)).map((x) => x.name)),
+  ].join("、") || "なし";
+
   const save = () => {
     level.objects = objects;
     saveProject(project).then(
@@ -20,9 +43,7 @@ export function createEditor(project: Project) {
 
   /** 変更はすべてここを通す(元に戻す・保存のため) */
   const commit = (next: SceneObject[], select = selected) => {
-    past.push(JSON.stringify(objects));
-    if (past.length > 100) past.shift();
-    future.length = 0;
+    record();
     objects = next;
     selected = select;
     save();
@@ -34,8 +55,8 @@ export function createEditor(project: Project) {
   const travel = (from: string[], to: string[]) => {
     const state = from.pop();
     if (!state) return;
-    to.push(JSON.stringify(objects));
-    objects = JSON.parse(state);
+    to.push(snapshot());
+    [objects, level.scripts, project.globalScripts] = JSON.parse(state);
     save();
     render();
   };
@@ -77,7 +98,9 @@ export function createEditor(project: Project) {
   const inspector = h("aside");
 
   function renderInspector(o?: SceneObject) {
-    if (!o) return inspector.replaceChildren(h("p", {}, "オブジェクトを選ぶと、ここで編集できます。"));
+    if (!o) return inspector.replaceChildren(h("p", {}, "オブジェクトを選ぶと、ここで編集できます。"),
+      attachBox(`レベル「${level.name}」`, level.scripts ?? [], files, (ids) => setShared("level", ids)),
+      attachBox("ゲーム全体", project.globalScripts ?? [], files, (ids) => setShared("global", ids)));
     const name = h("input", { value: o.name, maxLength: 60 });
     name.onchange = () => patch(o.id, { name: name.value.trim() || o.name });
     const color = h("input", { type: "color", value: o.color });
@@ -97,6 +120,7 @@ export function createEditor(project: Project) {
       }));
     inspector.replaceChildren(h("label", {}, "名前", name), vector("position", "位置"),
       vector("rotation", "回転(度)"), vector("scale", "拡大率"), h("label", {}, "色", color),
+      attachBox("スクリプト", o.scripts ?? [], files, (scripts) => patch(o.id, { scripts })),
       h("div", { className: "row" }, button("複製", duplicate), button("削除", remove, "danger")));
   }
 
@@ -111,6 +135,10 @@ export function createEditor(project: Project) {
     renderInspector(objects.find((o) => o.id === selected));
   }
 
+  const content = createContent({
+    files: () => files, save, usage, removed: () => { save(); render(); },
+    open: (f) => openCode(f, usage(f.id), () => { save(); content.render(); }),
+  });
   const abort = new AbortController();
   addEventListener("keydown", (e) => {
     const t = e.target as HTMLElement;
@@ -129,9 +157,10 @@ export function createEditor(project: Project) {
   }, { signal: abort.signal });
 
   const element = h("div", { className: "editor" },
-    h("nav", {}, adder, list), h("section", {}, toolbar, viewport.element), inspector);
+    h("nav", {}, adder, list), h("section", {}, toolbar, viewport.element), inspector, content.element);
   setMode("translate");
   render();
+  content.render();
 
-  return { element, dispose() { abort.abort(); viewport.dispose(); } };
+  return { element, dispose() { abort.abort(); content.dispose(); viewport.dispose(); document.querySelector<HTMLDialogElement>(".code-dialog")?.close(); } };
 }
