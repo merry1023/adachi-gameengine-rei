@@ -1,6 +1,8 @@
 import { createObject } from "./scene";
 
-export interface Level { id: string; name: string; objects: unknown[] }
+import type { ProjectFile } from "./files";
+
+export interface Level { id: string; name: string; objects: unknown[]; scripts?: string[] }
 
 export interface Project {
   formatVersion: 1;
@@ -10,6 +12,8 @@ export interface Project {
   screen: { width: number; height: number };
   startLevelId: string;
   levels: Level[];
+  files?: ProjectFile[];
+  globalScripts?: string[];
   updatedAt: number;
 }
 
