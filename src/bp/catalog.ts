@@ -1,5 +1,9 @@
 // 追加メニューの中身。categoryは何段でも入れ子にできる
 import * as Blockly from "blockly/core";
+import type { ProjectFile } from "../core/files";
+import { parseStruct, structName } from "../core/struct";
+
+export interface Assets { structs: ProjectFile[]; sounds: string[] }
 
 type State = Blockly.serialization.blocks.State;
 export type Entry =
@@ -14,7 +18,36 @@ const me = { shadow: { type: "egm_self" } };
 const item = (label: string, type: string, rest: Omit<State, "type"> = {}): Entry => ({ label, block: { type, ...rest } });
 const xyz = (label: string, type: string, n = 0) => item(label, type, { inputs: { T: me, X: num(n), Y: num(n), Z: num(n) } });
 
-export function catalog(ws: Blockly.WorkspaceSvg): Entry[] {
+export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
+  const structs = (): Entry[] => [
+    ...assets.structs.map((file) => {
+      const name = structName(file);
+      let fields: { name: string }[] = [];
+      try { fields = parseStruct(file.code); } catch { /* 読めない構造体は項目なし */ }
+      return folder(name,
+        item(`新しい ${name}`, "egm_struct_new", { fields: { NAME: name } }),
+        ...fields.flatMap((f) => [
+          item(`${f.name} を取り出す`, "egm_struct_get", { fields: { FIELD: f.name } }),
+          item(`${f.name} を書き換える`, "egm_struct_set", { fields: { FIELD: f.name } }),
+        ]));
+    }),
+    item("ベクトルを作る", "egm_vec", { inputs: { X: num(0), Y: num(0), Z: num(0) } }),
+    item("ベクトルのX・Y・Z", "egm_vec_get"),
+  ];
+  const audio = (): Entry[] => {
+    const names = assets.sounds.length ? assets.sounds : ["music.mp3"];
+    const each = (label: string, type: string) => folder(label,
+      ...names.map((n) => item(n, type, { inputs: { NAME: str(n) } })));
+    return [
+      each("BGMを再生", "egm_bgm"), each("効果音を再生", "egm_se"),
+      item("BGMを一時停止・再開・最初から・停止", "egm_bgm_control"),
+      item("BGMを秒数だけ進める・戻す", "egm_bgm_skip", { inputs: { SEC: num(10) } }),
+      item("BGMを指定の秒へ移動", "egm_bgm_seek", { inputs: { SEC: num(30) } }),
+      item("BGMの再生位置", "egm_bgm_time"),
+      item("効果音をすべて停止", "egm_se_stop"),
+      each("曲の情報", "egm_audio_info"),
+    ];
+  };
   const variables = (): Entry[] => [
     { label: "＋ 変数を作る", action: () => Blockly.Variables.createVariableButtonHandler(ws) },
     ...ws.getVariableMap().getAllVariables().map((v) => {
@@ -56,7 +89,10 @@ export function catalog(ws: Blockly.WorkspaceSvg): Entry[] {
         folder("大きさ", xyz("拡大率を決める", "egm_set_scale", 1))),
       folder("調べる", item("位置・回転・拡大率", "egm_get", { inputs: { T: me } })),
       folder("見た目", item("表示する・隠す", "egm_visible", { inputs: { T: me } }))),
+    { label: "音", children: audio },
+    { label: "構造体・ベクトル", children: structs },
     folder("制御",
+      item("秒待つ", "egm_wait", { inputs: { SEC: num(1) } }),
       folder("条件",
         item("もし", "controls_if"),
         item("もし・でなければ", "controls_if", { extraState: { hasElse: true } })),

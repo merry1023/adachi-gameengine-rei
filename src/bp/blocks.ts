@@ -75,3 +75,42 @@ gen.forBlock["egm_set_shared"] = (b) => `game.vars[${name(b)}] = ${arg(b, "VALUE
 gen.forBlock["egm_change_shared"] = (b) => `game.vars[${name(b)}] = (Number(game.vars[${name(b)}]) || 0) + (${arg(b, "VALUE")});\n`;
 gen.forBlock["egm_get_shared"] = (b) => [`game.vars[${name(b)}]`, Order.MEMBER];
 gen.forBlock["egm_log"] = (b) => `game.log(${arg(b, "TEXT", "''")});\n`;
+
+// 待つ・構造体・ベクトル・BGMと効果音
+const BGM = [["一時停止", "pauseBgm"], ["再開", "resumeBgm"], ["最初から再生", "restartBgm"], ["停止", "stopBgm"]];
+const INFO = [["曲名", "title"], ["アーティスト", "artist"], ["アルバム", "album"], ["作曲者", "composer"], ["年", "year"],
+  ["歌詞", "lyrics"], ["アルバム画像", "picture"], ["長さ(秒)", "duration"]];
+const label = (name: string) => ({ type: "field_label_serializable", name, text: "" });
+
+Blockly.common.defineBlocksWithJsonArray([
+  { type: "egm_wait", message0: "%1 秒待つ", args0: [value("SEC", "Number")], colour: 120, ...statement },
+  { type: "egm_struct_new", message0: "新しい %1", args0: [label("NAME")], output: null, colour: 260 },
+  { type: "egm_struct_get", message0: "%1 の %2", args0: [value("S"), label("FIELD")], output: null, inputsInline: true, colour: 260 },
+  { type: "egm_struct_set", message0: "%1 の %2 を %3 にする", args0: [value("S"), label("FIELD"), value("VALUE")], colour: 260, ...statement },
+  { type: "egm_vec", message0: "ベクトル X %1 Y %2 Z %3", args0: [value("X", "Number"), value("Y", "Number"), value("Z", "Number")], output: null, inputsInline: true, colour: 260 },
+  { type: "egm_vec_get", message0: "%1 の %2", args0: [value("V"), dropdown("AXIS", AXES)], output: "Number", inputsInline: true, colour: 260 },
+  { type: "egm_bgm", message0: "BGMとして %1 を再生", args0: [value("NAME", "String")], colour: 290, ...statement },
+  { type: "egm_se", message0: "効果音として %1 を再生", args0: [value("NAME", "String")], colour: 290, ...statement },
+  { type: "egm_se_stop", message0: "効果音をすべて停止", colour: 290, ...statement },
+  { type: "egm_bgm_control", message0: "BGMを %1", args0: [dropdown("DO", BGM)], colour: 290, ...statement },
+  { type: "egm_bgm_skip", message0: "BGMを %1 秒 %2", args0: [value("SEC", "Number"), dropdown("DIR", [["進める", "1"], ["戻す", "-1"]])], colour: 290, ...statement },
+  { type: "egm_bgm_seek", message0: "BGMを %1 秒の位置に移動", args0: [value("SEC", "Number")], colour: 290, ...statement },
+  { type: "egm_bgm_time", message0: "BGMの再生位置(秒)", output: "Number", colour: 290 },
+  { type: "egm_audio_info", message0: "%1 の %2", args0: [value("NAME", "String"), dropdown("KEY", INFO)], output: null, inputsInline: true, colour: 290 },
+]);
+
+const field = (b: Blockly.Block, name: string) => JSON.stringify(b.getFieldValue(name));
+gen.forBlock["egm_wait"] = (b) => `await game.wait(${arg(b, "SEC")});\nloops = 0;\n`;
+gen.forBlock["egm_struct_new"] = (b) => [`game.struct(${field(b, "NAME")})`, Order.FUNCTION_CALL];
+gen.forBlock["egm_struct_get"] = (b) => [`(${arg(b, "S", "null")})[${field(b, "FIELD")}]`, Order.MEMBER];
+gen.forBlock["egm_struct_set"] = (b) => `;(${arg(b, "S", "null")})[${field(b, "FIELD")}] = ${arg(b, "VALUE")};\n`;
+gen.forBlock["egm_vec"] = (b) => [`({ x: ${arg(b, "X")}, y: ${arg(b, "Y")}, z: ${arg(b, "Z")} })`, Order.ATOMIC];
+gen.forBlock["egm_vec_get"] = (b) => [`(${arg(b, "V", "null")}).${b.getFieldValue("AXIS")}`, Order.MEMBER];
+gen.forBlock["egm_bgm"] = (b) => `game.audio.bgm(${name(b)});\n`;
+gen.forBlock["egm_se"] = (b) => `game.audio.se(${name(b)});\n`;
+gen.forBlock["egm_se_stop"] = () => "game.audio.stopSe();\n";
+gen.forBlock["egm_bgm_control"] = (b) => `game.audio.${b.getFieldValue("DO")}();\n`;
+gen.forBlock["egm_bgm_skip"] = (b) => `game.audio.skipBgm((${arg(b, "SEC")}) * ${b.getFieldValue("DIR")});\n`;
+gen.forBlock["egm_bgm_seek"] = (b) => `game.audio.seekBgm(${arg(b, "SEC")});\n`;
+gen.forBlock["egm_bgm_time"] = () => ["game.audio.bgmTime()", Order.FUNCTION_CALL];
+gen.forBlock["egm_audio_info"] = (b) => [`game.audio.info(${name(b)})[${field(b, "KEY")}]`, Order.MEMBER];

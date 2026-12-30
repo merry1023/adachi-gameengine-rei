@@ -3,12 +3,15 @@ import * as THREE from "three";
 import type { ProjectFile } from "../core/files";
 import type { SceneObject } from "../core/scene";
 import { applyObject, createMesh, createSounds } from "./shapes";
+import { createGameAudio, type AudioInfo } from "./audio";
+import { createStruct } from "../core/struct";
 
 export interface GameData {
   objects: SceneObject[];
   files: ProjectFile[];
   levelScripts: string[];
   globalScripts: string[];
+  audioInfo?: Record<string, AudioInfo>;
 }
 
 interface Script { start?: Function; update?: Function }
@@ -39,6 +42,7 @@ async function run(data: GameData) {
   addEventListener("keydown", (e) => { held.add(e.code); e.preventDefault(); });
   addEventListener("keyup", (e) => held.delete(e.code));
   addEventListener("blur", () => held.clear());
+  addEventListener("contextmenu", (e) => e.preventDefault());
 
   const meshes = data.objects.map((o) => {
     const mesh = createMesh();
@@ -50,7 +54,13 @@ async function run(data: GameData) {
   const sounds = createSounds();
   sounds.sync(data.objects, data.files);
   const byId = new Map(data.objects.map((o, i) => [o.id, meshes[i]]));
+  let elapsed = 0;
+  let timers: { at: number; resolve(): void }[] = [];
   const game = {
+    /** ゲーム内の時間で待つ。0秒なら次のフレームまで */
+    wait: (seconds: number) => new Promise<void>((resolve) => timers.push({ at: elapsed + Math.max(0, Number(seconds) || 0), resolve })),
+    audio: createGameAudio(data.files, data.audioInfo),
+    struct: (name: string) => createStruct(data.files, String(name)),
     input: { isDown: (code: string) => held.has(code) },
     find: (name: string) => scene.getObjectByName(name),
     log: (...args: unknown[]) => send("log", args.map(String).join(" ")),
@@ -77,11 +87,15 @@ async function run(data: GameData) {
 
   // エラーが出たスクリプトは止める(毎フレーム同じエラーが出ないように)
   const call = (s: Instance, fn: "start" | "update", dt?: number) => {
-    try {
-      s[fn]?.(s.obj, game, dt);
-    } catch (e) {
+    const fail = (e: unknown) => {
       send("error", `${s.name} (${s.obj?.name ?? "全体/レベル"}) ${fn}: ${e}`);
       s.update = undefined;
+    };
+    try {
+      const result = s[fn]?.(s.obj, game, dt) as Promise<unknown> | undefined;
+      result?.catch?.(fail); // asyncの関数
+    } catch (e) {
+      fail(e);
     }
   };
   await Promise.all(meshes.map((m) => m.userData.ready)); // モデルがそろってから始める
@@ -90,6 +104,10 @@ async function run(data: GameData) {
   renderer.setAnimationLoop((time) => {
     const dt = last === undefined ? 0 : Math.min((time - last) / 1000, 0.1);
     last = time;
+    elapsed += dt;
+    const due = timers.filter((t) => t.at <= elapsed);
+    timers = timers.filter((t) => t.at > elapsed);
+    due.forEach((t) => t.resolve());
     instances.forEach((s) => call(s, "update", dt));
     sounds.update(camera, (id) => byId.get(id));
     renderer.render(scene, camera);
