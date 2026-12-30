@@ -20,6 +20,7 @@ export interface SceneObject {
   geometry?: MeshData;
   asset?: string; // 画像・音声の素材ID
   muted?: boolean;
+  falloff?: boolean; // 音の距離減衰
   group?: string;
 }
 

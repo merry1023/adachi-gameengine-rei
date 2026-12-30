@@ -7,6 +7,8 @@ import { createMenubar, type MenuItem } from "./menubar";
 import { projectSettings } from "./settings";
 import { createContent, loadTileView, type TileView } from "./content";
 import { createPreview } from "./preview";
+import { createSplitters } from "./splitter";
+import { createTextView } from "./textview";
 import { mediaType, uniqueName, type ProjectFile } from "../core/files";
 import { createSounds, mergeObjects } from "../runtime/shapes";
 import { ELEMENTS, type ElementKind } from "./polyedit";
@@ -127,6 +129,11 @@ export function createEditor(project: Project) {
   };
 
   const sounds = createSounds();
+  const allFalloff = () => chosen().filter((o) => o.type === "sound").every((o) => o.falloff);
+  const toggleFalloff = () => {
+    const falloff = !allFalloff();
+    commit(objects.map((o) => (selected.includes(o.id) && o.type === "sound" ? { ...o, falloff } : o)));
+  };
   /** 画像は平面、音は環境音としてシーンに置く */
   const place = async (id: string, position?: Vec3) => {
     const file = files.find((f) => f.id === id);
@@ -165,6 +172,7 @@ export function createEditor(project: Project) {
     if (list.length === 1) items.push(["ポリゴン編集", list[0].type !== "image" && list[0].type !== "sound" ? () => { show(); viewport.startEdit(list[0].id); } : undefined]);
     const audio = list.filter((o) => o.type === "sound");
     if (audio.length) items.push([audio.every((o) => o.muted) ? "ミュート解除" : "ミュート", toggleMute]);
+    if (audio.length) items.push([`${allFalloff() ? "☑" : "☐"} 距離減衰`, toggleFalloff]);
     items.push(["複製", duplicate], ["削除", remove]);
     popup.open(x, y, items);
   };
@@ -180,6 +188,7 @@ export function createEditor(project: Project) {
     onGeometry: (id, geometry) => patch(id, { geometry }),
     onEditChange: () => { renderToolbar(); renderInspector(); },
     onContext: context,
+    onFrame: (camera, meshOf) => sounds.update(camera, meshOf),
     onDropFile: (id, position) => void place(id, position),
   });
 
@@ -245,7 +254,8 @@ export function createEditor(project: Project) {
         return h("label", {}, axis, input);
       }));
     inspector.replaceChildren(h("label", {}, "名前", name),
-      ...(o.type === "sound" ? [vector("position", "位置"), h("label", { className: "check" }, muted, "ミュート")]
+      ...(o.type === "sound" ? [vector("position", "位置"), h("label", { className: "check" }, muted, "ミュート"),
+        h("label", { className: "check" }, h("input", { type: "checkbox", checked: !!o.falloff, onchange: toggleFalloff }), "距離減衰")]
         : [vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率"), h("label", {}, "色", color)]),
       attachBox("スクリプト", o.scripts ?? [], files, (scripts) => patch(o.id, { scripts })), actions);
   }
@@ -284,7 +294,7 @@ export function createEditor(project: Project) {
   const tabs = h("div", { className: "tabs" });
   const scenePane = h("div", { className: "pane" }, toolbar, viewport.element);
   const codePane = h("div", { className: "pane", hidden: true });
-  interface View { element: HTMLElement; focus(): void; destroy(): void; hide?(): void; unsaved?(): boolean }
+  interface View { element: HTMLElement; focus(): void; destroy(): void; hide?(): void; show?(): void; unsaved?(): boolean }
   const open = new Map<string, View>();
   let current: string | undefined;
   const show = (id?: string) => {
@@ -296,6 +306,7 @@ export function createEditor(project: Project) {
     for (const [key, view] of open) {
       view.element.hidden = key !== id;
       if (key !== id) view.hide?.();
+      else view.show?.();
     }
     renderTabs();
     if (id) open.get(id)!.focus();
@@ -319,6 +330,24 @@ export function createEditor(project: Project) {
       return h("span", {}, tab(files.find((f) => f.id === id)!.name, id), x);
     }));
   }
+  // 3Dファイルの読み込み処理は大きいので、開くときに読み込む
+  const modelView = (f: ProjectFile): View => {
+    const element = h("div", { className: "preview" }, h("p", { className: "note" }, "読み込み中…"));
+    let inner: View | undefined, closed = false;
+    import("./modelview").then(({ createModelView }) => {
+      if (closed) return;
+      inner = createModelView(f, files.filter((x) => x.parent === f.parent && x !== f));
+      element.replaceChildren(inner.element);
+    }).catch(() => element.replaceChildren(h("p", { className: "note" }, "読み込めませんでした。ページを再読み込みしてください。")));
+    return {
+      element,
+      // 中の描画はelementのhiddenを見て止める
+      focus: () => inner?.focus(),
+      hide: () => { if (inner) inner.element.hidden = true; },
+      show: () => { if (inner) inner.element.hidden = false; },
+      destroy() { closed = true; inner?.destroy(); element.remove(); },
+    };
+  };
   const content = createContent({
     files: () => files, usage,
     save: () => { save(); renderTabs(); render(); },
@@ -330,9 +359,12 @@ export function createEditor(project: Project) {
     },
     open: (f) => {
       const media = mediaType(f);
-      if (f.kind !== "js" && !(media && f.data)) return;
+      if (f.kind !== "js" && !(media && f.data !== undefined)) return;
       if (!open.has(f.id)) {
-        const view = media ? createPreview(f, media, {
+        const changed = () => { save(); content.render(); };
+        const view: View = media === "text" ? createTextView(f, changed)
+          : media === "model" ? modelView(f)
+          : media ? createPreview(f, media, {
           overwrite: (data) => { f.data = data; save(); content.render(); },
           copy: (data, name) => {
             const copy = { ...f, id: crypto.randomUUID(), name: uniqueName(files, name, f.parent), data };
@@ -341,7 +373,7 @@ export function createEditor(project: Project) {
             content.render();
             return copy.name;
           },
-        }) : createCodeView(f, () => { save(); content.render(); });
+        }) : createCodeView(f.code ?? "", (code) => { f.code = code; }, changed);
         open.set(f.id, view);
         codePane.append(view.element);
       }
@@ -392,12 +424,13 @@ export function createEditor(project: Project) {
     ["ウィンドウレイアウト", () => [shown("オブジェクト一覧", nav, "nav"), shown("インスペクタ", inspector, "aside"),
       shown("コンテンツ", content.element, "content"),
       ["左右を入れ替える", () => element.classList.toggle("swap")],
-      ["初期状態に戻す", () => { nav.hidden = inspector.hidden = content.element.hidden = false; element.className = "editor"; }]]],
+      ["初期状態に戻す", () => { nav.hidden = inspector.hidden = content.element.hidden = false; element.className = "editor"; splitters.reset(); }]]],
     ["環境設定", () => [["表示設定", () => void displaySettings()], ["キー設定", viewport.openKeySettings], ["操作一覧", () => void help()]]],
   ], abort.signal);
   menubar.append(button("▶ 再生", startPlay, "primary"));
   const element = h("div", { className: "editor" }, popup.element, menubar,
     nav, h("section", {}, tabs, scenePane, codePane), inspector, content.element);
+  const splitters = createSplitters(element, { nav, aside: inspector, content: content.element });
   render();
   content.render();
   renderTabs();

@@ -47,7 +47,9 @@ function run(data: GameData) {
     scene.add(mesh);
     return mesh;
   });
-  createSounds().sync(data.objects, data.files);
+  const sounds = createSounds();
+  sounds.sync(data.objects, data.files);
+  const byId = new Map(data.objects.map((o, i) => [o.id, meshes[i]]));
   const game = {
     input: { isDown: (code: string) => held.has(code) },
     find: (name: string) => scene.getObjectByName(name),
@@ -88,6 +90,7 @@ function run(data: GameData) {
     const dt = last === undefined ? 0 : Math.min((time - last) / 1000, 0.1);
     last = time;
     instances.forEach((s) => call(s, "update", dt));
+    sounds.update(camera.position, (id) => byId.get(id));
     renderer.render(scene, camera);
   });
 }

@@ -133,6 +133,8 @@ export function applyObject(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile
 /** 素材を置いた音を、ミュートでないものだけループ再生する */
 export function createSounds() {
   const playing = new Map<string, HTMLAudioElement>();
+  let falloff = new Set<string>();
+  const source = new THREE.Vector3();
   let paused = false;
   const resume = () => { if (!paused) for (const a of playing.values()) if (a.paused) a.play().catch(() => {}); };
   // ブラウザが自動再生を止めた場合は、次の操作で鳴らす
@@ -150,7 +152,16 @@ export function createSounds() {
         a.loop = true;
         playing.set(id, a);
       }
+      falloff = new Set(objects.filter((o) => o.falloff).map((o) => o.id));
+      for (const [id, a] of playing) if (!falloff.has(id)) a.volume = 1;
       resume();
+    },
+    /** 距離減衰する音の音量を、聞く位置(カメラ)に合わせる。2以内で最大、30で聞こえなくなる */
+    update(listener: THREE.Vector3, meshOf: (id: string) => THREE.Object3D | undefined) {
+      for (const [id, a] of playing) {
+        const mesh = falloff.has(id) && meshOf(id);
+        if (mesh) a.volume = THREE.MathUtils.clamp((30 - listener.distanceTo(mesh.getWorldPosition(source))) / 28, 0, 1);
+      }
     },
     setPaused(value: boolean) {
       paused = value;
