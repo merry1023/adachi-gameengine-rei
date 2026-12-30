@@ -8,7 +8,15 @@ const root = document.getElementById("app")!;
 
 let editor: ReturnType<typeof createEditor> | undefined;
 
+let shownHash = location.hash;
+
 async function route() {
+  // 編集中の画像があるまま画面を移ると失われるので確認する
+  if (location.hash !== shownHash && editor?.unsaved() && !confirm("保存していない画像の編集があります。破棄して移動しますか?")) {
+    history.replaceState(null, "", shownHash || location.pathname);
+    return;
+  }
+  shownHash = location.hash;
   editor?.dispose();
   editor = undefined;
   try {

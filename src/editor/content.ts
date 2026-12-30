@@ -1,4 +1,4 @@
-import { TEMPLATE, type ProjectFile } from "../core/files";
+import { mediaType, TEMPLATE, uniqueName, type ProjectFile } from "../core/files";
 import { button, dialog, h } from "./dom";
 
 interface Options {
@@ -11,9 +11,19 @@ interface Options {
 
 export const FILE_DRAG = "application/x-egm-file";
 const MAX_IMPORT = 10 * 1024 * 1024;
-const icon = (f: ProjectFile) => f.kind === "folder" ? "📁" : f.kind === "js" ? "📜"
-  : /\.(png|jpe?g|gif|webp)$/i.test(f.name) ? "🖼️" : /\.(mp3|wav|ogg|m4a)$/i.test(f.name) ? "🎵"
-  : /\.(glb|gltf|obj|fbx|vrm)$/i.test(f.name) ? "🧊" : "📄";
+const ICONS = { image: "🖼️", audio: "🎵", video: "🎬" };
+const icon = (f: ProjectFile) => {
+  if (f.kind !== "asset") return f.kind === "folder" ? "📁" : "📜";
+  const media = mediaType(f);
+  return media ? ICONS[media] : /\.(glb|gltf|obj|fbx|vrm)$/i.test(f.name) ? "🧊" : "📄";
+};
+
+const VIEW_STORE = "egm-content-view";
+export type TileView = "below" | "beside";
+export function loadTileView(): TileView {
+  try { return localStorage.getItem(VIEW_STORE) === "beside" ? "beside" : "below"; }
+  catch { return "below"; }
+}
 
 export function createContent(o: Options) {
   let folder: string | undefined;
@@ -29,13 +39,7 @@ export function createContent(o: Options) {
     const input = h("input", { value, required: true, maxLength: 60 });
     return (await dialog(title, "決定", h("label", {}, "名前", input))) ? input.value.trim() : "";
   };
-  const unique = (name: string, self?: string) => {
-    const ext = name.match(/\.\w+$/)?.[0] ?? "";
-    const stem = name.slice(0, name.length - ext.length);
-    let result = name;
-    for (let n = 2; o.files().some((f) => f.id !== self && f.parent === folder && f.name === result); n++) result = `${stem} ${n}${ext}`;
-    return result;
-  };
+  const unique = (name: string, self?: string) => uniqueName(o.files(), name, folder, self);
   const create = async (kind: ProjectFile["kind"]) => {
     let name = await ask(kind === "js" ? "新しいjsファイル" : "新しいフォルダ", kind === "js" ? "script.js" : "新しいフォルダ");
     if (!name) return;
@@ -56,7 +60,7 @@ export function createContent(o: Options) {
           r.onerror = () => reject(r.error);
           r.readAsDataURL(file);
         }) };
-        o.files().push({ id: crypto.randomUUID(), name: unique(file.name), kind: js ? "js" : "asset", parent: target, ...body });
+        o.files().push({ id: crypto.randomUUID(), name: uniqueName(o.files(), file.name, target), kind: js ? "js" : "asset", parent: target, ...body });
       } catch { skipped.push(file.name); }
     }
     changed();
@@ -131,7 +135,9 @@ export function createContent(o: Options) {
       .sort((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder") || a.name.localeCompare(b.name, "ja"));
     grid.replaceChildren(...shown.map((f) => {
       const open = () => (f.kind === "folder" ? go(f.id) : o.open(f));
-      const b = button(`${icon(f)} ${f.name}`, () => {});
+      const b = button("", () => {});
+      b.append(h("span", { className: "tile-icon", ariaHidden: "true" }, icon(f)), h("span", { className: "tile-name" }, f.name));
+      b.title = f.name;
       b.ondblclick = open;
       b.onkeydown = (e) => e.key === "Enter" && (e.preventDefault(), open());
       b.draggable = true;
@@ -142,6 +148,12 @@ export function createContent(o: Options) {
     }));
     if (!shown.length) grid.append(h("p", {}, q ? "見つかりません。" : "右クリックか＋で作成、ファイルはここにD&Dできます。"));
   }
+
+  const setView = (view: TileView) => {
+    grid.classList.toggle("below", view === "below");
+    try { localStorage.setItem(VIEW_STORE, view); } catch { /* 保存できなくても今の画面では使える */ }
+  };
+  grid.classList.toggle("below", loadTileView() === "below");
 
   grid.oncontextmenu = (e) => showMenu(e, newItems);
   const element = h("div", { className: "content" },
@@ -158,5 +170,5 @@ export function createContent(o: Options) {
   element.onkeydown = (e) => e.stopPropagation(); // Deleteなどでオブジェクトが消えないように
   const abort = new AbortController();
   addEventListener("pointerdown", (e) => { if (!menu.contains(e.target as Node)) menu.hidden = true; }, { signal: abort.signal });
-  return { element, render, dispose: () => abort.abort() };
+  return { element, render, setView, dispose: () => abort.abort() };
 }

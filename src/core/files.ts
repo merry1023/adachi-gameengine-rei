@@ -7,6 +7,27 @@ export interface ProjectFile {
   code?: string;
 }
 
+export type Media = "image" | "audio" | "video";
+
+/** プレビューできる素材の種類。data URLの種類を優先し、不明なら拡張子で判定する */
+export function mediaType(f: ProjectFile): Media | undefined {
+  if (f.kind !== "asset") return;
+  const mime = f.data?.match(/^data:(image|audio|video)\//)?.[1] as Media | undefined;
+  if (mime) return mime;
+  if (/\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(f.name)) return "image";
+  if (/\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(f.name)) return "audio";
+  if (/\.(mp4|webm|ogv|mov|m4v)$/i.test(f.name)) return "video";
+}
+
+/** 同じフォルダ内で重ならない名前にする */
+export function uniqueName(files: ProjectFile[], name: string, parent?: string, self?: string) {
+  const ext = name.match(/\.\w+$/)?.[0] ?? "";
+  const stem = name.slice(0, name.length - ext.length);
+  let result = name;
+  for (let n = 2; files.some((f) => f.id !== self && f.parent === parent && f.name === result); n++) result = `${stem} ${n}${ext}`;
+  return result;
+}
+
 export const TEMPLATE = `function start(obj, game) {
 }
 

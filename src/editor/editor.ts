@@ -5,7 +5,9 @@ import { attachBox } from "./attach";
 import { createCodeView } from "./code";
 import { createMenubar } from "./menubar";
 import { projectSettings } from "./settings";
-import { createContent } from "./content";
+import { createContent, loadTileView, type TileView } from "./content";
+import { createPreview } from "./preview";
+import { mediaType, uniqueName } from "../core/files";
 import { button, dialog, h } from "./dom";
 import { play } from "./play";
 import { createViewport, type Mode } from "./viewport";
@@ -134,21 +136,27 @@ export function createEditor(project: Project) {
     renderInspector(objects.find((o) => o.id === selected));
   }
 
-  // タブ: シーンと開いているコード
+  // タブ: シーンと開いているファイル(コード・素材)
   const tabs = h("div", { className: "tabs" });
   const scenePane = h("div", { className: "pane" }, toolbar, viewport.element);
   const codePane = h("div", { className: "pane", hidden: true });
-  const open = new Map<string, ReturnType<typeof createCodeView>>();
+  interface View { element: HTMLElement; focus(): void; destroy(): void; hide?(): void; unsaved?(): boolean }
+  const open = new Map<string, View>();
   let current: string | undefined;
   const show = (id?: string) => {
     current = id;
     scenePane.hidden = !!id;
     codePane.hidden = !id;
-    for (const [key, view] of open) view.element.hidden = key !== id;
+    for (const [key, view] of open) {
+      view.element.hidden = key !== id;
+      if (key !== id) view.hide?.();
+    }
     renderTabs();
     if (id) open.get(id)!.focus();
   };
-  const close = (id: string) => {
+  const close = async (id: string, force = false) => {
+    if (!force && open.get(id)?.unsaved?.() &&
+      !(await dialog("保存していない編集があります", "破棄して閉じる", h("p", {}, "この画像の編集内容は失われます。")))) return;
     open.get(id)?.destroy();
     open.delete(id);
     show(current === id ? undefined : current);
@@ -160,7 +168,7 @@ export function createEditor(project: Project) {
       return b;
     };
     tabs.replaceChildren(tab("シーン"), ...[...open.keys()].map((id) => {
-      const x = button("✕", () => close(id));
+      const x = button("✕", () => void close(id));
       x.ariaLabel = "タブを閉じる";
       return h("span", {}, tab(files.find((f) => f.id === id)!.name, id), x);
     }));
@@ -169,14 +177,24 @@ export function createEditor(project: Project) {
     files: () => files, usage,
     save: () => { save(); renderTabs(); },
     removed: () => {
-      for (const id of [...open.keys()]) if (!files.some((f) => f.id === id)) close(id);
+      for (const id of [...open.keys()]) if (!files.some((f) => f.id === id)) void close(id, true);
       save();
       render();
     },
     open: (f) => {
-      if (f.kind !== "js") return;
+      const media = mediaType(f);
+      if (f.kind !== "js" && !(media && f.data)) return;
       if (!open.has(f.id)) {
-        const view = createCodeView(f, () => { save(); content.render(); });
+        const view = media ? createPreview(f, media, {
+          overwrite: (data) => { f.data = data; save(); content.render(); },
+          copy: (data, name) => {
+            const copy = { ...f, id: crypto.randomUUID(), name: uniqueName(files, name, f.parent), data };
+            files.push(copy);
+            save();
+            content.render();
+            return copy.name;
+          },
+        }) : createCodeView(f, () => { save(); content.render(); });
         open.set(f.id, view);
         codePane.append(view.element);
       }
@@ -208,6 +226,12 @@ export function createEditor(project: Project) {
     "カメラ: ホイール押し込みドラッグで回転、Shift併用で移動",
     "Ctrl+Z 元に戻す / Ctrl+Y やり直し / Ctrl+D 複製 / Delete 削除",
   ].map((t) => h("p", {}, t)));
+  const displaySettings = async () => {
+    const view = h("select", {}, h("option", { value: "below" }, "アイコンの下に名前"),
+      h("option", { value: "beside" }, "アイコンの横に名前"));
+    view.value = loadTileView();
+    if (await dialog("表示設定", "保存", h("label", {}, "コンテンツウィンドウの表示", view))) content.setView(view.value as TileView);
+  };
   const menubar = createMenubar([
     ["ファイル", () => [["ホームへ戻る", () => { location.hash = ""; }]]],
     ["編集", () => [["元に戻す", () => travel(past, future)], ["やり直し", () => travel(future, past)],
@@ -218,7 +242,7 @@ export function createEditor(project: Project) {
       shown("コンテンツ", content.element, "content"),
       ["左右を入れ替える", () => element.classList.toggle("swap")],
       ["初期状態に戻す", () => { nav.hidden = inspector.hidden = content.element.hidden = false; element.className = "editor"; }]]],
-    ["環境設定", () => [["キー設定", viewport.openKeySettings], ["操作一覧", () => void help()]]],
+    ["環境設定", () => [["表示設定", () => void displaySettings()], ["キー設定", viewport.openKeySettings], ["操作一覧", () => void help()]]],
   ], abort.signal);
   menubar.append(button("▶ 再生", startPlay, "primary"));
   const element = h("div", { className: "editor" }, menubar,
@@ -227,5 +251,5 @@ export function createEditor(project: Project) {
   content.render();
   renderTabs();
 
-  return { element, dispose() { abort.abort(); open.forEach((v) => v.destroy()); content.dispose(); viewport.dispose(); } };
+  return { element, unsaved: () => [...open.values()].some((v) => v.unsaved?.()), dispose() { abort.abort(); open.forEach((v) => v.destroy()); content.dispose(); viewport.dispose(); } };
 }
