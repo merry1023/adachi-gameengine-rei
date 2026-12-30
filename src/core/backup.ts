@@ -64,10 +64,11 @@ async function backup(p: Project) {
     const { data, code, blob, ...meta } = f;
     if (f.kind === "folder") { list.push(meta); continue; }
     const path = pathOf(f, files);
-    const body = f.kind === "js" ? code ?? "" : data;
+    const text = f.kind === "js" || f.kind === "bp";
+    const body = text ? code ?? "" : data;
     const key = `${name}/${path.join("/")}`;
     if (body !== undefined && written.get(key) !== body) {
-      await write(root, path, f.kind === "js" ? body : await (await fetch(body)).blob());
+      await write(root, path, text ? body : await (await fetch(body)).blob());
       written.set(key, body);
     }
     list.push({ ...meta, path });
@@ -107,7 +108,7 @@ export async function readBackup() {
     if (!f.path) continue;
     const file = await read(f.path);
     delete f.path;
-    if (f.kind === "js") f.code = await file.text();
+    if (f.kind === "js" || f.kind === "bp") f.code = await file.text();
     else f.data = await new Promise<string>((resolve, reject) => {
       const r = new FileReader();
       r.onload = () => resolve(r.result as string);

@@ -14,7 +14,7 @@ export const FILE_DRAG = "application/x-egm-file";
 const MAX_IMPORT = 50 * 1024 * 1024;
 const ICONS = { image: "🖼️", audio: "🎵", video: "🎬", model: "🧊", text: "📄" };
 const icon = (f: ProjectFile) => {
-  if (f.kind !== "asset") return f.kind === "folder" ? "📁" : "📜";
+  if (f.kind !== "asset") return f.kind === "folder" ? "📁" : f.kind === "bp" ? "🧩" : "📜";
   const media = mediaType(f);
   return media ? ICONS[media] : "📄";
 };
@@ -42,10 +42,11 @@ export function createContent(o: Options) {
   };
   const unique = (name: string, self?: string) => uniqueName(o.files(), name, folder, self);
   const create = async (kind: ProjectFile["kind"]) => {
-    let name = await ask(kind === "js" ? "新しいjsファイル" : "新しいフォルダ", kind === "js" ? "script.js" : "新しいフォルダ");
+    const [title, initial] = kind === "folder" ? ["新しいフォルダ", "新しいフォルダ"] : [`新しい${kind}ファイル`, `script.${kind}`];
+    let name = await ask(title, initial);
     if (!name) return;
-    if (kind === "js" && !name.endsWith(".js")) name += ".js";
-    o.files().push({ id: crypto.randomUUID(), name: unique(name), kind, parent: folder, ...(kind === "js" && { code: TEMPLATE }) });
+    if (kind !== "folder" && !name.endsWith(`.${kind}`)) name += `.${kind}`;
+    o.files().push({ id: crypto.randomUUID(), name: unique(name), kind, parent: folder, ...(kind === "js" && { code: TEMPLATE }), ...(kind === "bp" && { code: "" }) });
     changed();
   };
   const importFiles = async (list: FileList) => {
@@ -54,14 +55,14 @@ export function createContent(o: Options) {
     for (const file of list) {
       if (file.size > MAX_IMPORT) { skipped.push(file.name); continue; }
       try {
-        const js = file.name.endsWith(".js");
-        const body = js ? { code: await file.text() } : { data: await new Promise<string>((resolve, reject) => {
+        const script = file.name.endsWith(".js") ? "js" : file.name.endsWith(".bp") ? "bp" : undefined;
+        const body = script ? { code: await file.text() } : { data: await new Promise<string>((resolve, reject) => {
           const r = new FileReader();
           r.onload = () => resolve(r.result as string);
           r.onerror = () => reject(r.error);
           r.readAsDataURL(file);
         }) };
-        o.files().push({ id: crypto.randomUUID(), name: uniqueName(o.files(), file.name, target), kind: js ? "js" : "asset", parent: target, ...body });
+        o.files().push({ id: crypto.randomUUID(), name: uniqueName(o.files(), file.name, target), kind: script ?? "asset", parent: target, ...body });
       } catch { skipped.push(file.name); }
     }
     changed();
@@ -73,7 +74,7 @@ export function createContent(o: Options) {
   const rename = async (f: ProjectFile) => {
     let name = await ask("名前を変更", f.name);
     if (!name) return;
-    if (f.kind === "js" && !name.endsWith(".js")) name += ".js";
+    if ((f.kind === "js" || f.kind === "bp") && !name.endsWith(`.${f.kind}`)) name += `.${f.kind}`;
     f.name = unique(name, f.id);
     changed();
   };
@@ -100,7 +101,7 @@ export function createContent(o: Options) {
     menu.style.left = `${Math.min(e.clientX, innerWidth - 170)}px`;
     menu.style.top = `${Math.min(e.clientY, innerHeight - menu.offsetHeight - 8)}px`;
   };
-  const newItems: [string, () => void][] = [["インポート", () => picker.click()], ["新しいjsファイル", () => create("js")], ["新しいフォルダ", () => create("folder")]];
+  const newItems: [string, () => void][] = [["インポート", () => picker.click()], ["新しいjsファイル", () => create("js")], ["新しいbpファイル", () => create("bp")], ["新しいフォルダ", () => create("folder")]];
 
   const dropInto = (el: HTMLElement, parent?: string) => {
     el.ondragover = (e) => e.dataTransfer?.types.includes(FILE_DRAG) && e.preventDefault();
