@@ -6,6 +6,7 @@ import { createCodeView } from "./code";
 import { createMenubar, type MenuItem } from "./menubar";
 import { projectSettings } from "./settings";
 import { codeStyleSettings } from "./codestyle";
+import { openSearch } from "./search";
 import { createContent, loadTileView, type TileView } from "./content";
 import { createPreview } from "./preview";
 import { createSplitters } from "./splitter";
@@ -444,32 +445,43 @@ export function createEditor(project: Project) {
       save();
       render();
     },
-    open: (f) => {
-      const media = mediaType(f);
-      if (f.kind !== "js" && f.kind !== "bp" && f.kind !== "struct" && !(media && f.data !== undefined)) return;
-      if (!open.has(f.id)) {
-        const changed = () => { save(); content.render(); };
-        const view: View = f.kind === "bp" ? bpView(f)
-          : f.kind === "struct" ? createStructView(f, () => files, changed)
-          : media === "text" ? createTextView(f, changed)
-          : media === "model" ? modelView(f)
-          : media ? createPreview(f, media, {
-          overwrite: (data) => { f.data = data; save(); content.render(); },
-          copy: (data, name) => {
-            const copy = { ...f, id: crypto.randomUUID(), name: uniqueName(files, name, f.parent), data };
-            files.push(copy);
-            save();
-            content.render();
-            return copy.name;
-          },
-        }) : createCodeView(f.code ?? "", (code) => { f.code = code; }, changed);
-        open.set(f.id, view);
-        codePane.append(view.element);
-      }
-      show(f.id);
-    },
+    open: (f) => openFile(f),
   });
+  const openFile = (f: ProjectFile) => {
+    const media = mediaType(f);
+    if (f.kind !== "js" && f.kind !== "bp" && f.kind !== "struct" && !(media && f.data !== undefined)) return;
+    if (!open.has(f.id)) {
+      const changed = () => { save(); content.render(); };
+      const view: View = f.kind === "bp" ? bpView(f)
+        : f.kind === "struct" ? createStructView(f, () => files, changed)
+        : media === "text" ? createTextView(f, changed)
+        : media === "model" ? modelView(f)
+        : media ? createPreview(f, media, {
+        overwrite: (data) => { f.data = data; save(); content.render(); },
+        copy: (data, name) => {
+          const copy = { ...f, id: crypto.randomUUID(), name: uniqueName(files, name, f.parent), data };
+          files.push(copy);
+          save();
+          content.render();
+          return copy.name;
+        },
+      }) : createCodeView(f.code ?? "", (code) => { f.code = code; }, changed);
+      open.set(f.id, view);
+      codePane.append(view.element);
+    }
+    show(f.id);
+  };
   const abort = new AbortController();
+  const search = () => openSearch([
+    ...files.filter((f) => f.kind !== "folder").map((f) => ({ label: f.name, kind: "ファイル", run: () => openFile(f) })),
+    ...objects.map((o) => ({ label: o.name, kind: "オブジェクト", run: () => { show(); select([o.id]); } })),
+  ]);
+  // 入力中やコードエディタ内でも開けるように、先に受け取る
+  listenAll("keydown", (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.code !== "KeyP") return;
+    e.preventDefault(); // ブラウザの印刷を出さない
+    if (!(e.target as HTMLElement).ownerDocument.querySelector("dialog[open]")) search();
+  }, { capture: true, signal: abort.signal });
   listenAll("keydown", (e) => {
     const t = e.target as HTMLElement;
     // ファイルのタブを開いているウィンドウでは、オブジェクトを操作しない
@@ -537,6 +549,7 @@ export function createEditor(project: Project) {
     "G 移動 / R 回転 / S 拡大縮小 → X・Y・Zで軸(Yが上) → 数値(-可)",
     "クリック・Enterで確定 / Esc・右クリックで取消",
     "カメラ: ホイール押し込みドラッグで回転、Shift併用で移動",
+    "Ctrl+P 検索",
     "Ctrl+Z 元に戻す / Ctrl+Y やり直し / Ctrl+D 複製 / Delete 削除",
   ].map((t) => h("p", {}, t)));
   const displaySettings = async () => {
@@ -547,7 +560,7 @@ export function createEditor(project: Project) {
   };
   const menubar = createMenubar([
     ["ファイル", () => [["ホームへ戻る", () => { location.hash = ""; }]]],
-    ["編集", () => [["元に戻す", () => travel(past, future)], ["やり直し", () => travel(future, past)],
+    ["編集", () => [["検索(Ctrl+P)", search], ["元に戻す", () => travel(past, future)], ["やり直し", () => travel(future, past)],
       ["複製", selected.length && !viewport.editing ? duplicate : undefined], ["削除", selected.length && !viewport.editing ? remove : undefined]]],
     ["プロジェクト設定", () => [["設定を開く", async () => { if (await projectSettings(project)) { document.querySelector("h1")!.textContent = project.name; backup(); } }]]],
     ["UI", () => [["UIエディタ(準備中)"]]],
