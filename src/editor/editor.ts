@@ -1,4 +1,4 @@
-import { createObject, isSceneObject, SHAPES, type SceneObject, type Shape, type Vec3 } from "../core/scene";
+import { createCamera, createObject, nextCameraNo, isSceneObject, SHAPES, type SceneObject, type Shape, type Vec3 } from "../core/scene";
 import type { Project } from "../core/project";
 import { saveProject } from "../core/storage";
 import { attachBox } from "./attach";
@@ -106,6 +106,10 @@ export function createEditor(project: Project) {
     const o = numbered(createObject(type));
     commit([...objects, o], [o.id]);
   };
+  const addCamera = () => {
+    const o = createCamera(nextCameraNo(objects));
+    commit([...objects, o], [o.id]);
+  };
   const remove = () => selected.length && commit(objects.filter((o) => !selected.includes(o.id)), []);
   const duplicate = () => {
     const groups = new Map<string, string>();
@@ -120,6 +124,9 @@ export function createEditor(project: Project) {
       }
       return copy;
     });
+    // 複製したカメラには新しい番号を付ける
+    let no = nextCameraNo(objects);
+    for (const c of copies) if (c.camera) c.camera.no = no++;
     if (copies.length) commit([...objects, ...copies], copies.map((o) => o.id));
   };
   const setGroup = (group?: string) => {
@@ -127,7 +134,7 @@ export function createEditor(project: Project) {
     const ids = group ? selected : withGroup(selected);
     commit(objects.map((o) => (ids.includes(o.id) ? { ...o, group } : o)));
   };
-  const mergeable = () => chosen().length > 1 && chosen().every((o) => o.type !== "image" && o.type !== "sound" && o.type !== "model");
+  const mergeable = () => chosen().length > 1 && chosen().every((o) => o.type !== "image" && o.type !== "sound" && o.type !== "model" && o.type !== "camera");
   const merge = () => {
     const parts = chosen();
     const merged: SceneObject = {
@@ -183,7 +190,7 @@ export function createEditor(project: Project) {
     if (list.length > 1) items.push(["グループ化", () => setGroup(crypto.randomUUID())], ["1つのオブジェクトに結合", mergeable() ? merge : undefined]);
     if (list.some((o) => o.group)) items.push(["グループ解除", () => setGroup(undefined)]);
     // 画像・音(インポートしたファイル)は編集できない
-    if (list.length === 1) items.push(["ポリゴン編集", list[0].type !== "image" && list[0].type !== "sound" && list[0].type !== "model" ? () => { show(); viewport.startEdit(list[0].id); } : undefined]);
+    if (list.length === 1) items.push(["ポリゴン編集", list[0].type !== "image" && list[0].type !== "sound" && list[0].type !== "model" && list[0].type !== "camera" ? () => { show(); viewport.startEdit(list[0].id); } : undefined]);
     const audio = list.filter((o) => o.type === "sound");
     if (audio.length) items.push([audio.every((o) => o.muted) ? "ミュート解除" : "ミュート", toggleMute]);
     if (audio.length) items.push([`${allFalloff() ? "☑" : "☐"} 距離減衰`, toggleFalloff]);
@@ -206,9 +213,9 @@ export function createEditor(project: Project) {
     onDropFile: (id, position) => void place(id, position),
   });
 
-  const adder = h("select", { ariaLabel: "図形を追加" }, h("option", { value: "" }, "＋ 図形を追加"),
+  const adder = h("select", { ariaLabel: "オブジェクトを追加" }, h("option", { value: "" }, "＋ 追加"), h("option", { value: "camera" }, "カメラ"),
     ...Object.entries(SHAPES).map(([value, label]) => h("option", { value }, label)));
-  adder.onchange = () => { add(adder.value as Shape); adder.value = ""; };
+  adder.onchange = () => { if (adder.value === "camera") addCamera(); else add(adder.value as Shape); adder.value = ""; };
 
   /** 付けてあるbpをjsに変換する。失敗した場合は、再生画面のログにエラーを出す */
   const compiled = async (list: ProjectFile[]) => {
@@ -300,8 +307,22 @@ export function createEditor(project: Project) {
         };
         return h("label", {}, axis, input);
       }));
+    const lensFields = (c: NonNullable<SceneObject["camera"]>) => {
+      const change = (next: Partial<typeof c>) => patch(o.id, { camera: { ...c, ...next } });
+      const field = (key: "fov" | "size", label: string, min: number, max: number) => {
+        const input = h("input", { type: "number", min: String(min), max: String(max), value: String(c[key]) });
+        input.onchange = () => (Number.isFinite(input.valueAsNumber) ? change({ [key]: Math.min(max, Math.max(min, input.valueAsNumber)) }) : render());
+        return h("label", {}, label, input);
+      };
+      const mode = h("select", {}, h("option", { value: "" }, "パースペクティブ"), h("option", { value: "ortho" }, "平行投影"));
+      mode.value = c.ortho ? "ortho" : "";
+      mode.onchange = () => change({ ortho: mode.value === "ortho" });
+      return [h("p", {}, `カメラ番号: ${c.no}`), h("label", {}, "投影", mode),
+        c.ortho ? field("size", "映る縦の長さ", 0.1, 1000) : field("fov", "視野角(度)", 1, 179)];
+    };
     inspector.replaceChildren(h("label", {}, "名前", name),
-      ...(o.type === "sound" ? [vector("position", "位置"), h("label", { className: "check" }, muted, "ミュート"),
+      ...(o.camera ? [vector("position", "位置"), vector("rotation", "回転(度)"), ...lensFields(o.camera)]
+        : o.type === "sound" ? [vector("position", "位置"), h("label", { className: "check" }, muted, "ミュート"),
         h("label", { className: "check" }, h("input", { type: "checkbox", checked: !!o.falloff, onchange: toggleFalloff }), "距離減衰")]
         : [vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率"), h("label", {}, "色", color)]),
       attachBox("スクリプト", o.scripts ?? [], files, (scripts) => patch(o.id, { scripts })), actions);
