@@ -5,6 +5,7 @@ import { attachBox } from "./attach";
 import { openCode } from "./code";
 import { createContent } from "./content";
 import { button, h } from "./dom";
+import { play } from "./play";
 import { createViewport, type Mode } from "./viewport";
 
 export function createEditor(project: Project) {
@@ -92,7 +93,9 @@ export function createEditor(project: Project) {
     modes.forEach((b, i) => b.ariaPressed = String(["translate", "rotate", "scale"][i] === mode));
   };
 
-  const toolbar = h("div", { className: "toolbar" }, ...modes,
+  const toolbar = h("div", { className: "toolbar" },
+    button("▶ 再生", () => play(structuredClone({ objects, files, levelScripts: level.scripts ?? [], globalScripts: project.globalScripts ?? [] }), project.screen), "primary"),
+    ...modes,
     button("元に戻す", () => travel(past, future)), button("やり直す", () => travel(future, past)), status);
   const list = h("ul");
   const inspector = h("aside");
