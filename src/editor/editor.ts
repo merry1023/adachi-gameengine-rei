@@ -5,6 +5,7 @@ import { attachBox } from "./attach";
 import { createCodeView } from "./code";
 import { createMenubar, type MenuItem } from "./menubar";
 import { projectSettings } from "./settings";
+import { codeStyleSettings } from "./codestyle";
 import { createContent, loadTileView, type TileView } from "./content";
 import { createPreview } from "./preview";
 import { createSplitters } from "./splitter";
@@ -555,7 +556,7 @@ export function createEditor(project: Project) {
       ...(Object.keys(PANELS) as PanelKey[]).map(windowItem),
       ["左右を入れ替える", () => element.classList.toggle("swap")],
       ["初期状態に戻す", () => { dockAll(); nav.hidden = inspector.hidden = content.element.hidden = false; element.className = "editor"; splitters.reset(); }]]],
-    ["環境設定", () => [["表示設定", () => void displaySettings()], ["キー設定", viewport.openKeySettings], ["操作一覧", () => void help()],
+    ["環境設定", () => [["表示設定", () => void displaySettings()], ["コード表示", () => void codeStyleSettings()], ["キー設定", viewport.openKeySettings], ["操作一覧", () => void help()],
       [`${getSource() === "browser" ? "✓" : "　"} ブラウザから読み込む`, () => setSource("browser")],
       [`${getSource() === "folder" ? "✓" : "　"} フォルダから読み込む`, supported ? () => { setSource("folder"); report("次に開くときからフォルダを読み込みます"); } : undefined],
       ["保存先フォルダを選ぶ", supported ? folderAction(chooseFolder) : undefined],

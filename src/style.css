@@ -122,3 +122,6 @@ h3 { font-size:14px; margin:16px 0 4px; }
 .content-files[hidden], .log-view[hidden] { display:none; }
 .log-list { flex:1; overflow:auto; margin:0; padding:4px 8px; list-style:none; font:13px/1.5 monospace; }
 .log-list li { display:block; padding:0; border:0; white-space:pre-wrap; cursor:pointer; }
+.code .cm-editor { font-size:var(--code-size,14px); background:var(--code-bg); color:var(--code-fg); }
+.code .cm-scroller { font-family:var(--code-font,monospace); }
+.code .cm-gutters { background:var(--code-bg); }
