@@ -3,6 +3,7 @@ export interface ProjectFile {
   name: string;
   kind: "folder" | "js" | "asset";
   data?: string; // インポートしたファイル(data URL)
+  blob?: string; // 保存先のID(storage.tsが使う)
   parent?: string;
   code?: string;
 }

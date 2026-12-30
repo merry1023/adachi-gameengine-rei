@@ -1,5 +1,5 @@
 import { createProject, parseProject, type Project } from "../core/project";
-import { deleteProject, listProjects, saveProject } from "../core/storage";
+import { deleteProject, getProject, listProjects, saveProject } from "../core/storage";
 import { button, dialog, h } from "./dom";
 import { projectSettings } from "./settings";
 
@@ -42,7 +42,10 @@ export async function renderHome(root: HTMLElement) {
         await saveProject({ ...structuredClone(p), id: crypto.randomUUID(), name: `${p.name} のコピー` });
         refresh();
       }),
-      button("ファイルに保存", () => download(p)),
+      button("ファイルに保存", async () => {
+        const full = (await getProject(p.id))!;
+        download({ ...full, files: full.files?.map(({ blob, ...f }) => f) });
+      }),
       button("削除", async () => {
         if (!(await dialog(`「${p.name}」を削除しますか?`, "削除する", h("p", {}, "元に戻せません。")))) return;
         await deleteProject(p.id);

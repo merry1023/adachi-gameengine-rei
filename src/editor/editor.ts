@@ -114,7 +114,7 @@ export function createEditor(project: Project) {
     const ids = group ? selected : withGroup(selected);
     commit(objects.map((o) => (ids.includes(o.id) ? { ...o, group } : o)));
   };
-  const mergeable = () => chosen().length > 1 && chosen().every((o) => o.type !== "image" && o.type !== "sound");
+  const mergeable = () => chosen().length > 1 && chosen().every((o) => o.type !== "image" && o.type !== "sound" && o.type !== "model");
   const merge = () => {
     const parts = chosen();
     const merged: SceneObject = {
@@ -138,11 +138,12 @@ export function createEditor(project: Project) {
   const place = async (id: string, position?: Vec3) => {
     const file = files.find((f) => f.id === id);
     const media = file && mediaType(file);
-    if (!file?.data || (media !== "image" && media !== "audio")) return;
+    if (!file?.data || (media !== "image" && media !== "audio" && media !== "model")) return;
     const base = { ...createObject("plane"), name: file.name, asset: file.id, color: "#ffffff" };
     const [x, , z] = position ?? [0, 0, 0];
     let o: SceneObject;
-    if (media === "audio") o = { ...base, type: "sound", position: [x, 0.5, z] };
+    if (media === "model") o = { ...base, name: file.name.replace(/\.\w+$/, ""), type: "model", position: [x, 0, z] };
+    else if (media === "audio") o = { ...base, type: "sound", position: [x, 0.5, z] };
     else {
       const image = new Image();
       image.src = file.data;
@@ -169,7 +170,7 @@ export function createEditor(project: Project) {
     if (list.length > 1) items.push(["グループ化", () => setGroup(crypto.randomUUID())], ["1つのオブジェクトに結合", mergeable() ? merge : undefined]);
     if (list.some((o) => o.group)) items.push(["グループ解除", () => setGroup(undefined)]);
     // 画像・音(インポートしたファイル)は編集できない
-    if (list.length === 1) items.push(["ポリゴン編集", list[0].type !== "image" && list[0].type !== "sound" ? () => { show(); viewport.startEdit(list[0].id); } : undefined]);
+    if (list.length === 1) items.push(["ポリゴン編集", list[0].type !== "image" && list[0].type !== "sound" && list[0].type !== "model" ? () => { show(); viewport.startEdit(list[0].id); } : undefined]);
     const audio = list.filter((o) => o.type === "sound");
     if (audio.length) items.push([audio.every((o) => o.muted) ? "ミュート解除" : "ミュート", toggleMute]);
     if (audio.length) items.push([`${allFalloff() ? "☑" : "☐"} 距離減衰`, toggleFalloff]);
@@ -198,8 +199,9 @@ export function createEditor(project: Project) {
 
   const startPlay = () => {
     const used = new Set(objects.map((o) => o.asset));
+    const folders = new Set(files.filter((f) => used.has(f.id) && mediaType(f) === "model").map((f) => f.parent));
     sounds.setPaused(true);
-    play(structuredClone({ objects, files: files.filter((f) => f.kind === "js" || used.has(f.id)),
+    play(structuredClone({ objects, files: files.filter((f) => f.kind === "js" || used.has(f.id) || (f.kind === "asset" && folders.has(f.parent))),
       levelScripts: level.scripts ?? [], globalScripts: project.globalScripts ?? [] }), project.screen,
       () => sounds.setPaused(!!current));
   };
