@@ -80,3 +80,11 @@
 | 解雇 | 親子関係の解除。見た目の位置・回転・大きさは保つ | - |
 
 確認ダイアログは「～しても大丈夫か。」と聞き、ボタンは「大丈夫だ、問題ない。」「大問題だ。」にする。
+
+## 入力と画面(js)
+| 内容 | js |
+|---|---|
+| キーを押した・離した瞬間 | `game.input.isPressed("Space")` / `game.input.isReleased("Space")` |
+| マウスボタン(0左・1中央・2右) | `game.input.isDown("Mouse0")`(`isPressed`・`isReleased`も同じ) |
+| マウスの位置・移動量・ホイール | `game.input.mouse.x / y / nx / ny / dx / dy / wheel / inside` |
+| 画面の大きさ・全画面 | `game.screen.width / height / fullscreen()` |

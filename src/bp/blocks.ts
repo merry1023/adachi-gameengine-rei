@@ -34,6 +34,11 @@ Blockly.common.defineBlocksWithJsonArray([
     tooltip: "チェックすると、前の回が待っている間も、次のフレームで同じ処理をもう一度始めます" },
   { type: "egm_dt", message0: "前のフレームからの秒数", output: "Number", colour: 45 },
   { type: "egm_key", message0: "%1 キーが押されている", args0: [dropdown("KEY", KEYS)], output: "Boolean", colour: 180 },
+  { type: "egm_key_edge", message0: "%1 キーを %2", args0: [dropdown("KEY", KEYS), dropdown("EDGE", [["押した瞬間", "isPressed"], ["離した瞬間", "isReleased"]])], output: "Boolean", colour: 180 },
+  { type: "egm_mouse_button", message0: "マウスの %1 ボタン %2", args0: [dropdown("BUTTON", [["左", "0"], ["中央", "1"], ["右", "2"]]), dropdown("EDGE", [["が押されている", "isDown"], ["を押した瞬間", "isPressed"], ["を離した瞬間", "isReleased"]])], output: "Boolean", colour: 180 },
+  { type: "egm_mouse", message0: "マウスの %1", args0: [dropdown("PROP", [["X(px)", "x"], ["Y(px)", "y"], ["X(-1〜1)", "nx"], ["Y(-1〜1)", "ny"], ["横の移動量", "dx"], ["縦の移動量", "dy"], ["ホイール", "wheel"]])], output: "Number", colour: 180 },
+  { type: "egm_screen", message0: "画面の %1", args0: [dropdown("PROP", [["幅", "width"], ["高さ", "height"]])], output: "Number", colour: 180 },
+  { type: "egm_fullscreen", message0: "全画面表示にする", colour: 180, ...statement },
   { type: "egm_self", message0: "このオブジェクト", output: "Object", colour: 210 },
   { type: "egm_find", message0: "名前が %1 のオブジェクト", args0: [value("NAME", "String")], output: "Object", colour: 210 },
   xyz("egm_move", "%1 を", "だけ移動", " ㍍⊃"),
@@ -63,6 +68,11 @@ const vector = (b: Blockly.Block) => ["X", "Y", "Z"].map((a) => arg(b, a));
 gen.forBlock["egm_start"] = gen.forBlock["egm_update"] = () => "";
 gen.forBlock["egm_dt"] = () => ["dt", Order.ATOMIC];
 gen.forBlock["egm_key"] = (b) => [`game.input.isDown('${b.getFieldValue("KEY")}')`, Order.FUNCTION_CALL];
+gen.forBlock["egm_key_edge"] = (b) => [`game.input.${b.getFieldValue("EDGE")}('${b.getFieldValue("KEY")}')`, Order.FUNCTION_CALL];
+gen.forBlock["egm_mouse_button"] = (b) => [`game.input.${b.getFieldValue("EDGE")}('Mouse${b.getFieldValue("BUTTON")}')`, Order.FUNCTION_CALL];
+gen.forBlock["egm_mouse"] = (b) => [`game.input.mouse.${b.getFieldValue("PROP")}`, Order.MEMBER];
+gen.forBlock["egm_screen"] = (b) => [`game.screen.${b.getFieldValue("PROP")}`, Order.MEMBER];
+gen.forBlock["egm_fullscreen"] = () => "game.screen.fullscreen();\n";
 gen.forBlock["egm_self"] = () => ["obj", Order.ATOMIC];
 gen.forBlock["egm_find"] = (b) => [`game.find(${name(b)})`, Order.FUNCTION_CALL];
 gen.forBlock["egm_move"] = (b) => {
