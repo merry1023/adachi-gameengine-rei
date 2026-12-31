@@ -204,4 +204,5 @@ body.play-window { margin:0; padding:0; height:100vh; overflow:hidden; display:b
 .play-overlay .play-video ~ .play-links { position:absolute; left:8px; right:8px; top:8px; z-index:1; background:#0009; }
 .play-overlay > button { position:relative; z-index:1; margin-top:auto; }
 .popup-gate { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; font-size:1.1em; text-align:center; }
+.popup-gate button { color:#000; background:#fff; }
 .play-overlay iframe.play-video { border:0; }
