@@ -3,7 +3,7 @@ import * as Blockly from "blockly/core";
 import type { ProjectFile } from "../core/files";
 import { parseStruct, structName } from "../core/struct";
 
-export interface Assets { structs: ProjectFile[]; sounds: string[] }
+export interface Assets { structs: ProjectFile[]; sounds: string[]; media: string[] }
 
 type State = Blockly.serialization.blocks.State;
 export type Entry =
@@ -45,9 +45,26 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
       item("BGMを指定の秒へ移動", "egm_bgm_seek", { inputs: { SEC: num(30) } }),
       item("BGMの再生位置", "egm_bgm_time"),
       item("効果音をすべて停止", "egm_se_stop"),
+      item("音量を変える", "egm_volume", { inputs: { VALUE: num(50) } }),
       each("曲の情報", "egm_audio_info"),
     ];
   };
+  const media = (): Entry[] => {
+    const names = assets.media.length ? assets.media : ["movie.mp4"];
+    const on = (label: string, type: string, rest: Omit<State, "type"> = {}) => item(label, type, { ...rest, inputs: { T: me, ...rest.inputs } });
+    return [
+      folder("面に表示する", ...names.map((n) => on(n, "egm_media_show", { inputs: { NAME: str(n) } }))),
+      on("画像・動画を消す", "egm_media_hide"),
+      on("動画を一時停止・再開・最初から・停止", "egm_media_control"),
+      on("動画を秒数だけ進める・戻す", "egm_media_skip", { inputs: { SEC: num(10) } }),
+      on("動画を指定の秒へ移動", "egm_media_seek", { inputs: { SEC: num(30) } }),
+      on("動画の再生位置・長さ", "egm_media_get"),
+      on("動画の音量", "egm_media_volume", { inputs: { VALUE: num(50) } }),
+      on("動画のループ・消音", "egm_media_flag"),
+    ];
+  };
+  const prop = (label: string, key: string, value: object) =>
+    item(label, "egm_set_prop", { fields: { PROP: key }, inputs: { T: me, VALUE: value as NonNullable<State["inputs"]>[string] } });
   const variables = (): Entry[] => [
     { label: "＋ 変数を作る", action: () => Blockly.Variables.createVariableButtonHandler(ws) },
     ...ws.getVariableMap().getAllVariables().map((v) => {
@@ -100,16 +117,28 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
         item("視野角を決める", "egm_set_prop", { fields: { PROP: "fov" }, inputs: { T: { shadow: { type: "egm_current_camera" } }, VALUE: num(60) } }),
         item("平行投影にする・戻す", "egm_set_prop", { fields: { PROP: "ortho" }, inputs: { T: { shadow: { type: "egm_current_camera" } }, VALUE: { shadow: { type: "logic_boolean" } } } })),
       folder("値を決める",
+        item("色を選ぶ", "egm_color"),
         item("名前を決める", "egm_set_prop", { fields: { PROP: "name" }, inputs: { T: me, VALUE: str("新しい名前") } }),
         item("色を決める", "egm_set_prop", { fields: { PROP: "color" }, inputs: { T: me, VALUE: str("#ff0000") } }),
         item("音の設定を決める", "egm_set_prop", { fields: { PROP: "muted" }, inputs: { T: me, VALUE: { shadow: { type: "logic_boolean" } } } })),
-      folder("見た目", item("表示する・隠す", "egm_visible", { inputs: { T: me } }))),
+      folder("見た目", item("表示する・隠す", "egm_visible", { inputs: { T: me } })),
+      folder("テキスト",
+        prop("内容を決める", "text", str("こんにちは")),
+        prop("フォントサイズを決める", "fontSize", num(48)),
+        prop("文字色を決める", "color", { shadow: { type: "egm_color", fields: { COLOR: "#ffffff" } } }),
+        prop("背景色を決める", "background", { shadow: { type: "egm_color", fields: { COLOR: "#000000" } } }),
+        prop("背景の表示を切り替える", "showBackground", { shadow: { type: "logic_boolean" } }),
+        prop("太字を切り替える", "bold", { shadow: { type: "logic_boolean" } }),
+        item("文字揃え", "egm_text_align", { inputs: { T: me }, fields: { VALUE: "center" } }),
+        item("フォント", "egm_text_font", { inputs: { T: me } }),
+        item("テキストの内容などを調べる", "egm_get_prop", { fields: { PROP: "text" }, inputs: { T: me } }))),
     folder("生成",
       item("複製する", "egm_clone", { inputs: { T: me } }),
       item("複製したもの(値)", "egm_cloned", { inputs: { T: me } }),
       item("基本図形を作る", "egm_create", { inputs: { X: num(0), Y: num(1), Z: num(0) } }),
       item("作った基本図形(値)", "egm_created", { inputs: { X: num(0), Y: num(1), Z: num(0) } }),
       item("削除する", "egm_destroy", { inputs: { T: me } })),
+    { label: "画像・動画", children: media },
     { label: "音", children: audio },
     { label: "構造体・一方通行(アクセラレータ)", children: structs },
     folder("制御",
@@ -145,7 +174,8 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
       folder("文字",
         item("文字", "text"),
         item("文字をつなげる", "text_join"),
-        item("文字の長さ", "text_length")),
+        item("文字の長さ", "text_length"),
+        item("改行(文字をつなげると一緒に使う)", "egm_newline")),
       folder("リスト",
         item("リストを作る", "lists_create_with"),
         item("リストの長さ", "lists_length"),

@@ -1,0 +1,80 @@
+// インスペクタの、テキストと面の画像・動画の欄
+import { mediaType, type ProjectFile } from "../core/files";
+import { ALIGNS, FACES, FONTS, SHAPE_FACES, type Face, type SceneObject, type Shape, type TextData } from "../core/scene";
+import { FILE_DRAG } from "./content";
+import { h } from "./dom";
+
+type Change = (change: Partial<SceneObject>) => void;
+
+const check = (label: string, checked: boolean, change: (on: boolean) => void) => {
+  const input = h("input", { type: "checkbox", checked });
+  input.onchange = () => change(input.checked);
+  return h("label", { className: "check" }, input, label);
+};
+
+export function textFields(o: SceneObject, patch: Change, redraw: () => void) {
+  const t = o.text!;
+  const set = (change: Partial<TextData>) => patch({ text: { ...t, ...change } });
+  const content = h("textarea", { value: t.content, rows: 3, maxLength: 2000 });
+  content.onchange = () => set({ content: content.value });
+  const size = h("input", { type: "number", min: "1", max: "500", value: String(t.size) });
+  size.onchange = () => (Number.isFinite(size.valueAsNumber) ? set({ size: Math.min(500, Math.max(1, size.valueAsNumber)) }) : redraw());
+  const color = (key: "color" | "background") => {
+    const input = h("input", { type: "color", value: t[key] });
+    input.onchange = () => set({ [key]: input.value });
+    return input;
+  };
+  const choice = <K extends "align" | "font">(key: K, options: Record<string, string>) => {
+    const select = h("select", {}, ...Object.entries(options).map(([value, label]) => h("option", { value }, label)));
+    select.value = t[key];
+    select.onchange = () => set({ [key]: select.value });
+    return select;
+  };
+  return [
+    h("label", {}, "内容", content),
+    h("label", {}, "フォントサイズ", size),
+    h("label", {}, "文字色", color("color")),
+    check("背景を表示", t.showBackground, (on) => set({ showBackground: on })),
+    h("label", {}, "背景色", color("background")),
+    check("太字", t.bold, (on) => set({ bold: on })),
+    h("label", {}, "文字揃え", choice("align", ALIGNS)),
+    h("label", {}, "フォント", choice("font", FONTS)),
+  ];
+}
+
+export function faceFields(o: SceneObject, files: ProjectFile[], patch: Change) {
+  const section = h("section", {}, h("h3", {}, "面の画像・動画"));
+  if (o.geometry) {
+    section.append(h("p", { className: "note" }, "ポリゴン編集で形を変えた図形には表示できません。"));
+    return section;
+  }
+  const list = files.filter((f) => ["image", "video"].includes(mediaType(f) ?? ""));
+  const faces = ["all", ...Object.keys(SHAPE_FACES[o.type as Shape])] as Face[];
+  for (const face of faces) {
+    const select = h("select", {}, h("option", { value: "" }, face === "all" ? "なし" : "全体の設定に合わせる"),
+      ...list.map((f) => h("option", { value: f.id }, f.name)));
+    select.value = list.some((f) => f.id === o.faces?.[face]) ? o.faces![face]! : "";
+    const set = (id: string) => {
+      const next = { ...o.faces, [face]: id };
+      if (!id) delete next[face];
+      patch({ faces: Object.keys(next).length ? next : undefined });
+    };
+    select.onchange = () => set(select.value);
+    const row = h("label", {}, faces.length === 1 ? "ファイル" : FACES[face], select);
+    row.ondragover = (e) => e.dataTransfer?.types.includes(FILE_DRAG) && e.preventDefault();
+    row.ondrop = (e) => {
+      const id = e.dataTransfer?.getData(FILE_DRAG);
+      if (!list.some((f) => f.id === id)) return;
+      e.preventDefault();
+      set(id!);
+    };
+    section.append(row);
+  }
+  if (Object.values(o.faces ?? {}).some((id) => list.some((f) => f.id === id && mediaType(f) === "video"))) {
+    section.append(
+      check("動画をループする", o.videoLoop !== false, (on) => patch({ videoLoop: on })),
+      check("動画の音を消す", !!o.videoMuted, (on) => patch({ videoMuted: on })),
+      h("p", { className: "note" }, "エディタでは常に音を消して再生します。"));
+  }
+  return section;
+}

@@ -26,6 +26,9 @@ const xyz = (type: string, head: string, tail: string, unit = "") => ({
   colour: 210, ...statement,
 });
 
+const TEXT_PROPS = [["文字の内容", "text"], ["フォントサイズ", "fontSize"], ["背景色", "background"], ["背景の表示", "showBackground"],
+  ["太字", "bold"], ["文字揃え", "align"], ["フォント", "font"]];
+
 Blockly.common.defineBlocksWithJsonArray([
   event("egm_start", "開始したとき"),
   // AGAIN: 前の回が「秒待つ」で終わっていなくても、次のフレームでまた始めるか
@@ -55,8 +58,8 @@ Blockly.common.defineBlocksWithJsonArray([
   { type: "egm_created", message0: "X %2 Y %3 Z %4 ㍍⊃ に作った %1", args0: [dropdown("SHAPE", [["立方体", "box"], ["球", "sphere"], ["円柱", "cylinder"], ["円錐", "cone"], ["三角錐", "pyramid"], ["平面", "plane"]]), value("X", "Number"), value("Y", "Number"), value("Z", "Number")], output: "Object", inputsInline: true, colour: 120 },
   { type: "egm_destroy", message0: "%1 を削除する", args0: [target], colour: 120, ...statement },
   { type: "egm_visible", message0: "%1 を %2", args0: [target, dropdown("ON", [["表示する", "true"], ["隠す", "false"]])], colour: 210, ...statement },
-  { type: "egm_set_prop", message0: "%1 の %2 を %3 にする", args0: [target, dropdown("PROP", [["名前", "name"], ["色", "color"], ["視野角", "fov"], ["平行投影", "ortho"], ["映る縦の長さ", "size"], ["ミュート", "muted"], ["距離で音量を変える", "falloff"]]), value("VALUE")], colour: 210, ...statement },
-  { type: "egm_get_prop", message0: "%1 の %2", args0: [target, dropdown("PROP", [...[["名前", "name"], ["色", "color"], ["視野角", "fov"], ["平行投影", "ortho"], ["映る縦の長さ", "size"], ["ミュート", "muted"], ["距離で音量を変える", "falloff"]], ["カメラ番号", "cameraNo"]])], output: null, inputsInline: true, colour: 210 },
+  { type: "egm_set_prop", message0: "%1 の %2 を %3 にする", args0: [target, dropdown("PROP", [["名前", "name"], ["色", "color"], ["視野角", "fov"], ["平行投影", "ortho"], ["映る縦の長さ", "size"], ["ミュート", "muted"], ["距離で音量を変える", "falloff"], ...TEXT_PROPS]), value("VALUE")], colour: 210, ...statement },
+  { type: "egm_get_prop", message0: "%1 の %2", args0: [target, dropdown("PROP", [...[["名前", "name"], ["色", "color"], ["視野角", "fov"], ["平行投影", "ortho"], ["映る縦の長さ", "size"], ["ミュート", "muted"], ["距離で音量を変える", "falloff"], ...TEXT_PROPS], ["カメラ番号", "cameraNo"]])], output: null, inputsInline: true, colour: 210 },
   { type: "egm_use_camera", message0: "カメラを %1 に切り替える", args0: [value("CAMERA")], colour: 210, ...statement },
   { type: "egm_current_camera", message0: "使用中のカメラ", output: "Object", colour: 210 },
   { type: "egm_set_shared", message0: "ゲーム変数 %1 を %2 にする", args0: [value("NAME", "String"), value("VALUE")], colour: 310, ...statement },
@@ -152,3 +155,47 @@ gen.forBlock["egm_bgm_skip"] = (b) => `game.audio.skipBgm((${arg(b, "SEC")}) * $
 gen.forBlock["egm_bgm_seek"] = (b) => `game.audio.seekBgm(${arg(b, "SEC")});\n`;
 gen.forBlock["egm_bgm_time"] = () => ["game.audio.bgmTime()", Order.FUNCTION_CALL];
 gen.forBlock["egm_audio_info"] = (b) => [`game.audio.info(${name(b)})[${field(b, "KEY")}]`, Order.MEMBER];
+
+// 音量、色、テキストの揃えとフォント、面の画像・動画
+const ON_OFF = [["オン", "true"], ["オフ", "false"]];
+const VOLUME = [["BGM", "bgm"], ["効果音", "se"], ["環境音", "ambient"], ["動画", "video"], ["すべて", "all"]];
+const COLORS = [["白", "#ffffff"], ["黒", "#000000"], ["灰", "#808080"], ["赤", "#e53935"], ["橙", "#fb8c00"], ["黄", "#fdd835"],
+  ["緑", "#43a047"], ["水色", "#29b6f6"], ["青", "#1e6fe0"], ["紫", "#8e44ad"], ["桃", "#f06292"]];
+const FACE = [["すべての面", "all"], ["前", "front"], ["後ろ", "back"], ["右", "right"], ["左", "left"], ["上", "top"], ["下", "bottom"], ["側面", "side"]];
+const TEXT_ALIGN = [["左揃え", "left"], ["中央揃え", "center"], ["右揃え", "right"]];
+const TEXT_FONT = [["ゴシック", "gothic"], ["明朝", "mincho"], ["等幅", "mono"]];
+const set = (type: string, message0: string, args0: object[], colour: number) => ({ type, message0, args0, colour, ...statement });
+const get = (type: string, message0: string, args0: object[], colour: number, output: string | null = null) =>
+  ({ type, message0, args0, colour, output, inputsInline: true });
+
+Blockly.common.defineBlocksWithJsonArray([
+  set("egm_volume", "%1 の音量を %2 %にする", [dropdown("KIND", VOLUME), value("VALUE", "Number")], 290),
+  get("egm_newline", "改行", [], 160, "String"),
+  get("egm_color", "色 %1", [dropdown("COLOR", COLORS)], 20, "String"),
+  set("egm_text_align", "%1 の文字を %2 にする", [target, dropdown("VALUE", TEXT_ALIGN)], 20),
+  set("egm_text_font", "%1 のフォントを %2 にする", [target, dropdown("VALUE", TEXT_FONT)], 20),
+  set("egm_media_show", "%1 の %2 に %3 を表示", [target, dropdown("FACE", FACE), value("NAME", "String")], 330),
+  set("egm_media_hide", "%1 の %2 の画像・動画を消す", [target, dropdown("FACE", FACE)], 330),
+  set("egm_media_control", "%1 の動画を %2", [target, dropdown("DO", [["一時停止", "pause"], ["再開", "resume"], ["最初から再生", "restart"], ["停止", "stop"]])], 330),
+  set("egm_media_skip", "%1 の動画を %2 秒 %3", [target, value("SEC", "Number"), dropdown("DIR", [["進める", "1"], ["戻す", "-1"]])], 330),
+  set("egm_media_seek", "%1 の動画を %2 秒の位置に移動", [target, value("SEC", "Number")], 330),
+  set("egm_media_volume", "%1 の動画の音量を %2 %にする", [target, value("VALUE", "Number")], 330),
+  set("egm_media_flag", "%1 の動画の %2 を %3 にする", [target, dropdown("KEY", [["ループ", "loop"], ["消音", "mute"]]), dropdown("ON", ON_OFF)], 330),
+  get("egm_media_get", "%1 の動画の %2", [target, dropdown("KEY", [["再生位置(秒)", "time"], ["長さ(秒)", "duration"]])], 330, "Number"),
+]);
+
+const choice = (b: Blockly.Block, name: string) => b.getFieldValue(name) as string;
+const call = (code: string): [string, Order] => [code, Order.FUNCTION_CALL];
+gen.forBlock["egm_volume"] = (b) => `game.audio.volume('${choice(b, "KIND")}', ${arg(b, "VALUE", "100")});\n`;
+gen.forBlock["egm_newline"] = () => ["'\\n'", Order.ATOMIC];
+gen.forBlock["egm_color"] = (b) => [`'${choice(b, "COLOR")}'`, Order.ATOMIC];
+gen.forBlock["egm_text_align"] = (b) => `${object(b)}.align = '${choice(b, "VALUE")}';\n`;
+gen.forBlock["egm_text_font"] = (b) => `${object(b)}.font = '${choice(b, "VALUE")}';\n`;
+gen.forBlock["egm_media_show"] = (b) => `game.media.show(${object(b)}, ${name(b)}, '${choice(b, "FACE")}');\n`;
+gen.forBlock["egm_media_hide"] = (b) => `game.media.hide(${object(b)}, '${choice(b, "FACE")}');\n`;
+gen.forBlock["egm_media_control"] = (b) => `game.media.${choice(b, "DO")}(${object(b)});\n`;
+gen.forBlock["egm_media_skip"] = (b) => `game.media.skip(${object(b)}, (${arg(b, "SEC")}) * ${choice(b, "DIR")});\n`;
+gen.forBlock["egm_media_seek"] = (b) => `game.media.seek(${object(b)}, ${arg(b, "SEC")});\n`;
+gen.forBlock["egm_media_volume"] = (b) => `game.media.volume(${object(b)}, ${arg(b, "VALUE", "100")});\n`;
+gen.forBlock["egm_media_flag"] = (b) => `game.media.${choice(b, "KEY")}(${object(b)}, ${choice(b, "ON")});\n`;
+gen.forBlock["egm_media_get"] = (b) => call(`game.media.${choice(b, "KEY")}(${object(b)})`);

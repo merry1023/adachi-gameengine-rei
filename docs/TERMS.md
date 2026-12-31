@@ -56,6 +56,11 @@
 | 視野角・平行投影・映る縦の長さ | `obj.fov` / `obj.ortho` / `obj.size` | カメラ |
 | カメラ番号(読むだけ) | `obj.cameraNo` | カメラ |
 | カメラの切り替え | `game.camera.use(番号か名前)` / `game.camera.current` | |
+| 文字の内容・フォントサイズ | `obj.text` / `obj.fontSize` | テキスト |
+| 背景色・背景の表示・太字 | `obj.background` / `obj.showBackground` / `obj.bold` | テキスト |
+| 文字揃え・フォント | `obj.align` / `obj.font` | テキスト |
+| 面の画像・動画 | `game.media.show(obj, 名前, 面)` など | 基本図形 |
+| 音量(0〜100) | `game.audio.volume(種類, 値)` | |
 
 ## 画面・ブロックで使っている呼び名
 | 用語 | 意味 | コード上の名前 |

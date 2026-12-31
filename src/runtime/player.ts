@@ -4,10 +4,11 @@ import { createInput } from "./input";
 import * as THREE from "three";
 import type { ProjectFile } from "../core/files";
 import type { SceneObject } from "../core/scene";
-import { applyObject, createMesh, createSounds } from "./shapes";
-import { createGameAudio, type AudioInfo } from "./audio";
+import { applyObject, createMesh, createSounds, disposeMesh } from "./shapes";
+import type { AudioInfo } from "./audio";
 import { createStruct } from "../core/struct";
 import { createFlowLog } from "./flowlog";
+import { createGameApi } from "./api";
 
 export interface GameData {
   objects: SceneObject[];
@@ -87,21 +88,15 @@ async function run(data: GameData) {
   sounds.sync(data.objects, data.files);
   const byId = new Map(data.objects.map((o, i) => [o.id, meshes[i]]));
   const sources = new Map<THREE.Object3D, SceneObject>();
+  const api = createGameApi(data.files, data.audioInfo, () => [...byId.values()], sounds);
   // インスペクタの項目をスクリプトから読み書きできるようにする
   const register = (o: SceneObject, mesh: (typeof meshes)[number]) => {
     sources.set(mesh, o);
     const prop = <T>(key: string, get: () => T, set: (v: T) => void) => Object.defineProperty(mesh, key, { get, set });
     Object.defineProperty(mesh, "master", { get: () => (mesh.parent?.userData.isObject ? mesh.parent : null) });
     Object.defineProperty(mesh, "maid", { get: () => mesh.children.filter((c) => c.userData.isObject) });
-    prop("color", () => o.color, (v: string) => {
-      o.color = String(v);
-      mesh.userData.recolored = true;
-      for (const m of [mesh.material].flat() as THREE.MeshStandardMaterial[]) {
-        m.vertexColors = false;
-        m.color?.set(o.color);
-        m.needsUpdate = true;
-      }
-    });
+    mesh.userData.object = o;
+    api.bind(mesh);
     if (o.type === "sound") {
       const resync = () => sounds.sync(data.objects, data.files);
       prop("muted", () => !!o.muted, (v: boolean) => { o.muted = !!v; resync(); });
@@ -160,11 +155,7 @@ async function run(data: GameData) {
     obj.removeFromParent();
     byId.delete(o.id);
     data.objects.splice(data.objects.indexOf(o), 1);
-    obj.traverse((c) => {
-      const part = c as THREE.Mesh;
-      part.geometry?.dispose();
-      for (const m of [part.material ?? []].flat()) m.dispose();
-    });
+    disposeMesh(obj as THREE.Mesh); // 動画もここで止まる
     born = born.filter((m) => m !== obj);
     instances = instances.filter((s) => {
       if (s.obj !== obj) return true;
@@ -179,7 +170,8 @@ async function run(data: GameData) {
   const game = {
     /** ゲーム内の時間で待つ。0秒なら次のフレームまで */
     wait: (seconds: number) => new Promise<void>((resolve) => timers.push({ at: elapsed + Math.max(0, Number(seconds) || 0), resolve })),
-    audio: createGameAudio(data.files, data.audioInfo),
+    audio: api.audio,
+    media: api.media,
     struct: (name: string) => createStruct(data.files, String(name)),
     input,
     screen: {
