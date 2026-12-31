@@ -12,7 +12,12 @@ export function createInput(canvas: HTMLCanvasElement) {
     mouse.ny = 1 - (e.clientY / innerHeight) * 2;
     mouse.inside = true;
   };
-  addEventListener("keydown", (e) => { down(e.code); e.preventDefault(); });
+  addEventListener("keydown", (e) => {
+    down(e.code);
+    e.preventDefault();
+    // ログの引き出しを出す。Ctrl+Tabはブラウザが使うので、Tabを先に押す
+    if (e.code === "KeyL" && e.ctrlKey && (held.has("Tab") || e.shiftKey)) parent.postMessage({ egm: "drawer" }, "*");
+  });
   addEventListener("keyup", (e) => up(e.code));
   addEventListener("blur", () => [...held].forEach(up));
   canvas.addEventListener("pointermove", (e) => { move(e); mouse.dx += e.movementX; mouse.dy += e.movementY; });

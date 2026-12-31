@@ -121,7 +121,37 @@ gen.forBlock["egm_set_shared"] = (b) => `game.vars[${name(b)}] = ${arg(b, "VALUE
 gen.forBlock["egm_change_shared"] = (b) => `game.vars[${name(b)}] = (Number(game.vars[${name(b)}]) || 0) + (${arg(b, "VALUE")});\n`;
 gen.forBlock["egm_get_shared"] = (b) => [`game.vars[${name(b)}]`, Order.MEMBER];
 gen.forBlock["egm_log"] = (b) => `game.log(${arg(b, "TEXT", "''")});\n`;
-gen.forBlock["egm_flow_log"] = (b) => `game.flowLog(${arg(b, "TEXT", "''")});\n`;
+// ログ米は右クリックで、履歴と速さを設定する
+type FlowBlock = Blockly.Block & { history?: boolean; speed?: number }; // speedが0なら自動
+Object.assign(Blockly.Blocks["egm_flow_log"], {
+  saveExtraState(this: FlowBlock) {
+    return this.history === false || this.speed ? { history: this.history !== false, speed: this.speed || 0 } : null;
+  },
+  loadExtraState(this: FlowBlock, state: { history?: boolean; speed?: number }) {
+    this.history = state.history !== false;
+    this.speed = Number(state.speed) || 0;
+  },
+  customContextMenu(this: FlowBlock, menu: Array<{ text: string; enabled: boolean; callback(): void }>) {
+    const change = (next: { history?: boolean; speed?: number }) => {
+      const state = () => JSON.stringify({ history: this.history !== false, speed: this.speed || 0 });
+      const before = state();
+      Object.assign(this, next);
+      Blockly.Events.fire(new (Blockly.Events.get(Blockly.Events.BLOCK_CHANGE))(this, "mutation", null, before, state()));
+    };
+    const ask = () => Blockly.dialog.prompt("流れる速さ(1秒あたりのpx)", String(this.speed || 200), (v) => {
+      if (Number(v) > 0) change({ speed: Number(v) });
+    });
+    menu.push(
+      { text: `${this.history === false ? "☐" : "☑"} 履歴に残す`, enabled: true, callback: () => change({ history: this.history === false }) },
+      { text: `${this.speed ? "☐" : "☑"} 速さを長さに合わせて自動調節`, enabled: true, callback: () => change({ speed: this.speed ? 0 : 200 }) },
+      { text: `速さを指定${this.speed ? `(今は${this.speed})` : ""}`, enabled: true, callback: ask });
+  },
+});
+gen.forBlock["egm_flow_log"] = (b) => {
+  const { history, speed } = b as FlowBlock;
+  const options = [history === false ? "history: false" : "", speed ? `speed: ${speed}` : ""].filter(Boolean).join(", ");
+  return `game.flowLog(${arg(b, "TEXT", "''")}${options && `, { ${options} }`});\n`;
+};
 
 // 待つ・構造体・ベクトル・BGMと効果音
 const BGM = [["一時停止", "pauseBgm"], ["再開", "resumeBgm"], ["最初から再生", "restartBgm"], ["停止", "stopBgm"]];

@@ -116,3 +116,6 @@
 | 名前を指定して移動 / やり直し / 次へ | `game.loadLevel(名前)` / `game.reloadLevel()` / `game.nextLevel()` |
 
 引き継ぐのはゲーム変数とBGM。ゲーム全体のスクリプトは動き続ける(`start`は最初の1回だけ)。
+
+## 再生ウィンドウ
+再生は独立したウィンドウで行う。ログの引き出しは、Tabを押しながらCtrl+L(またはCtrl+Shift+L)で出し、取っ手の右クリックで上下左右を選ぶ。ログ米は `game.flowLog(文字, { history: false, speed: 200 })` のように指定できる。

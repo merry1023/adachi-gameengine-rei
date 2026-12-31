@@ -224,7 +224,7 @@ async function run(data: GameData) {
       if ("cameraNo" in obj) obj.rotateY(Math.PI); // カメラは-Zが前
     },
     log: (...args: unknown[]) => send("log", args.map(String).join(" ")),
-    flowLog: createFlowLog(),
+    flowLog: createFlowLog((text) => send("log", `(米) ${text}`)),
     vars: {} as Record<string, unknown>,
     camera: {
       /** 番号か名前でカメラを切り替える */
