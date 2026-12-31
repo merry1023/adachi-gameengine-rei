@@ -223,6 +223,7 @@ Blockly.common.defineBlocksWithJsonArray([
   set("egm_text_align", "%1 の文字を %2 にする", [target, dropdown("VALUE", TEXT_ALIGN)], 20),
   set("egm_text_font", "%1 のフォントを %2 にする", [target, dropdown("VALUE", TEXT_FONT)], 20),
   set("egm_media_show", "%1 の %2 に %3 を表示", [target, dropdown("FACE", FACE), value("NAME", "String")], 330),
+  set("egm_media_turn", "%1 の %2 の画像の向きを %3 度にする", [target, dropdown("FACE", FACE), value("DEG", "Number")], 330),
   set("egm_media_hide", "%1 の %2 の画像・動画を消す", [target, dropdown("FACE", FACE)], 330),
   set("egm_media_control", "%1 の動画を %2", [target, dropdown("DO", [["一時停止", "pause"], ["再開", "resume"], ["最初から再生", "restart"], ["停止", "stop"]])], 330),
   set("egm_media_skip", "%1 の動画を %2 秒 %3", [target, value("SEC", "Number"), dropdown("DIR", [["進める", "1"], ["戻す", "-1"]])], 330),
@@ -240,6 +241,7 @@ gen.forBlock["egm_color"] = (b) => [`'${choice(b, "COLOR")}'`, Order.ATOMIC];
 gen.forBlock["egm_text_align"] = (b) => `${object(b)}.align = '${choice(b, "VALUE")}';\n`;
 gen.forBlock["egm_text_font"] = (b) => `${object(b)}.font = '${choice(b, "VALUE")}';\n`;
 gen.forBlock["egm_media_show"] = (b) => `game.media.show(${object(b)}, ${name(b)}, '${choice(b, "FACE")}');\n`;
+gen.forBlock["egm_media_turn"] = (b) => `game.media.turn(${object(b)}, ${arg(b, "DEG", "0")}, '${choice(b, "FACE")}');\n`;
 gen.forBlock["egm_media_hide"] = (b) => `game.media.hide(${object(b)}, '${choice(b, "FACE")}');\n`;
 gen.forBlock["egm_media_control"] = (b) => `game.media.${choice(b, "DO")}(${object(b)});\n`;
 gen.forBlock["egm_media_skip"] = (b) => `game.media.skip(${object(b)}, (${arg(b, "SEC")}) * ${choice(b, "DIR")});\n`;

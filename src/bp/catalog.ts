@@ -59,6 +59,7 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
     return [
       folder("面に表示する", ...names.map((n) => on(n, "egm_media_show", { inputs: { NAME: str(n) } }))),
       on("画像・動画を消す", "egm_media_hide"),
+      on("画像の向きを変える", "egm_media_turn", { inputs: { DEG: num(90) } }),
       on("アルバム画像を面に表示", "egm_media_show", { inputs: { NAME: { shadow: { type: "egm_audio_info", fields: { KEY: "picture" }, inputs: { NAME: str(assets.sounds[0] ?? "song.mp3") } } } } }),
       on("動画を一時停止・再開・最初から・停止", "egm_media_control"),
       on("動画を秒数だけ進める・戻す", "egm_media_skip", { inputs: { SEC: num(10) } }),

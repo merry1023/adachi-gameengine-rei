@@ -131,3 +131,6 @@
 | アルバム画像を面に貼る | `game.media.show(obj, game.audio.info(曲).picture, "front")` |
 
 フレーズは、曲に埋め込まれた時刻付き歌詞の、文字がある行を時刻順に1から数える。
+
+## 面の画像の向き(js)
+`game.media.turn(obj, 90, "front")`(時計回り。0・90・180・270度)

@@ -3,7 +3,7 @@ import type { ProjectFile } from "../core/files";
 import { loadModel } from "./models";
 import { primitive } from "../core/mesh";
 import type { MeshData, SceneObject, Shape } from "../core/scene";
-import { faceAssets, releaseMedia, syncMedia, textSurface } from "./surface";
+import { faceAssets, releaseMedia, syncMedia, turnFaces, textSurface } from "./surface";
 
 const GEOMETRY: Record<Shape, () => THREE.BufferGeometry> = {
   box: () => new THREE.BoxGeometry(1, 1, 1),
@@ -187,6 +187,7 @@ export function applyAppearance(mesh: THREE.Mesh, o: SceneObject, files: Project
     }
     mesh.userData.key = key;
   }
+  turnFaces(mesh.geometry, o);
   const texture = syncMedia(mesh, o, files, faces?.ids ?? [], editor);
   [mesh.material].flat().forEach((m, i) => {
     const material = m as THREE.MeshStandardMaterial;
