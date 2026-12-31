@@ -304,10 +304,43 @@ async function run(data: GameData) {
   await Promise.all(meshes.map((m) => m.userData.ready)); // モデルがそろってから始める
   instances.forEach((s) => call(s, "start"));
   let last: number | undefined;
+  // 開発用の引き出し(エディタの再生ウィンドウ)からの操作と、状態の送信
+  let paused = false, step = false, watching = false, sent = 0, frames = 0, fps = 0, since = 0;
+  const show = (v: unknown) => { try { return JSON.stringify(v) ?? String(v); } catch { return String(v); } };
+  addEventListener("message", (e) => {
+    if (e.source !== parent || !e.data?.egmDev) return;
+    const { egmDev, value } = e.data;
+    if (egmDev === "watch") watching = !!value;
+    if (egmDev === "pause") paused = !paused;
+    if (egmDev === "step") step = true;
+    if (egmDev === "reload") next = levels.find((l) => l.id === levelId);
+    if (egmDev === "level") next = levels.find((l) => l.id === value);
+  });
+  const report = (time: number) => {
+    frames++;
+    if (time - since >= 1000) { fps = Math.round((frames * 1000) / (time - since)); frames = 0; since = time; }
+    if (!watching || time - sent < 250) return;
+    sent = time;
+    const xyz = (v: THREE.Vector3) => v.toArray().map((n) => Math.round(n * 100) / 100).join(", ");
+    parent.postMessage({ egm: "state", state: {
+      fps, paused, count: data.objects.length, level: levelId, levels: levels.map((l) => ({ id: l.id, name: l.name })),
+      vars: Object.entries(game.vars).map(([k, v]) => `${k} = ${show(v)}`),
+      objects: data.objects.slice(0, 200).map((o) => `${byId.get(o.id)!.name}(${xyz(byId.get(o.id)!.position)})`),
+    } }, "*");
+  };
   renderer.setAnimationLoop((time) => {
     const dt = last === undefined ? 0 : Math.min((time - last) / 1000, 0.1);
     last = time;
-    elapsed += dt;
+    report(time);
+    // 一時停止中は描くだけ。コマ送りは1フレームだけ進める
+    if (paused && !step && !next) {
+      renderer.render(scene, camera);
+      input.endFrame();
+      return;
+    }
+    const advance = paused ? 1 / 60 : dt;
+    step = false;
+    elapsed += advance;
     const due = timers.filter((t) => t.at <= elapsed);
     timers = timers.filter((t) => t.at > elapsed);
     due.forEach((t) => t.resolve());
@@ -323,7 +356,7 @@ async function run(data: GameData) {
       fresh.forEach((mesh) => load(sources.get(mesh)?.scripts ?? [], mesh));
       instances.slice(first).forEach((s) => call(s, "start"));
     }
-    instances.forEach((s) => call(s, "update", dt));
+    instances.forEach((s) => call(s, "update", advance));
     // カメラのオブジェクトをスクリプトで動かすと、視点も動く
     useLens();
     const eye = active && byId.get(active.id);
