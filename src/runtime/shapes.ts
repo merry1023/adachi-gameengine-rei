@@ -81,6 +81,7 @@ const disposeMaterial = (m: THREE.Material) => {
 
 export function disposeMesh(mesh: THREE.Mesh) {
   for (const child of [...mesh.children]) {
+    if (child.userData.isObject) continue; // maidは別のオブジェクトなので残す
     child.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       o.geometry.dispose();
@@ -93,7 +94,11 @@ export function disposeMesh(mesh: THREE.Mesh) {
 }
 
 /** 中身はapplyObjectで作る */
-export const createMesh = () => new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+export const createMesh = () => {
+  const mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+  mesh.userData.isObject = true;
+  return mesh;
+};
 
 export function applyObject(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile[], editor = false) {
   mesh.name = o.id;
@@ -113,6 +118,8 @@ export function applyObject(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile
       : o.type === "image" ? new THREE.PlaneGeometry(1, 1)
       : o.type === "model" ? mesh.geometry
       : o.type === "sound" ? new THREE.PlaneGeometry(0.6, 0.6)
+      // 尖った側が本体、広い側が写す方向(-Z)
+      : o.type === "camera" ? new THREE.ConeGeometry(0.4, 0.6, 4).rotateY(Math.PI / 4).rotateX(Math.PI / 2)
       : GEOMETRY[o.type as Shape]();
     mesh.userData.geometry = o.geometry;
   }
@@ -146,7 +153,14 @@ export function applyObject(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile
       // ゲーム中は見えない。エディタではアイコンを常にカメラへ向ける
       mesh.material = new THREE.MeshBasicMaterial({ map: editor ? speakerTexture(!!o.muted) : null, transparent: true, depthTest: false, depthWrite: false, visible: editor });
       mesh.renderOrder = 1; // 他の物体に隠れないようにする
-      mesh.onBeforeRender = (_r, _s, camera) => { mesh.quaternion.copy(camera.quaternion); mesh.updateMatrixWorld(); };
+      mesh.onBeforeRender = (_r, _s, camera) => {
+        // masterが回っていても、カメラの方を向くようにする
+        mesh.parent?.getWorldQuaternion(mesh.quaternion).invert().multiply(camera.quaternion);
+        mesh.updateMatrixWorld();
+      };
+    } else if (o.type === "camera") {
+      // ゲーム中は見えない
+      mesh.material = new THREE.MeshBasicMaterial({ wireframe: true, visible: editor });
     } else {
       mesh.material = new THREE.MeshStandardMaterial({
         vertexColors: !!o.geometry?.c,

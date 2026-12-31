@@ -1,11 +1,13 @@
+import { createLogView } from "./logview";
 import { mediaType, TEMPLATE, uniqueName, type ProjectFile } from "../core/files";
-import { button, dialog, h } from "./dom";
+import { button, confirmDialog, dialog, h } from "./dom";
 import { listenAll } from "./windows";
 
 interface Options {
   files(): ProjectFile[];
   save(): void;
   open(file: ProjectFile): void;
+  jump(place: import("../runtime/player").ErrorPlace): void;
   usage(id: string): string;
   removed(): void;
   place(file: ProjectFile): void;
@@ -86,7 +88,7 @@ export function createContent(o: Options) {
       o.files().forEach((x) => x.parent && ids.has(x.parent) && ids.add(x.id));
     }
     const used = [...ids].map(o.usage).filter((u) => u !== "なし").join("、");
-    if (!(await dialog(`「${f.name}」を削除しますか?`, "削除する",
+    if (!(await confirmDialog(`「${f.name}」を削除しても大丈夫か。`,
       h("p", {}, (f.kind === "folder" ? "中のファイルも削除します。" : "") + (used ? `使用中: ${used}。` : "") + "元に戻せません。")))) return;
     const files = o.files();
     for (let i = files.length - 1; i >= 0; i--) if (ids.has(files[i].id)) files.splice(i, 1);
@@ -160,19 +162,30 @@ export function createContent(o: Options) {
   grid.classList.toggle("below", loadTileView() === "below");
 
   grid.oncontextmenu = (e) => showMenu(e, newItems);
-  const element = h("div", { className: "content" },
-    h("div", { className: "toolbar" }, button("＋", () => {}), button("インポート", () => picker.click()), path, search), grid, menu, picker);
+  const files = h("div", { className: "content-files" },
+    h("div", { className: "toolbar" }, button("＋", () => {}), button("インポート", () => picker.click()), path, search), grid);
+  const logs = createLogView((place) => o.jump(place));
+  const select = (log: boolean) => {
+    files.hidden = log;
+    logs.element.hidden = !log;
+    filesTab.classList.toggle("primary", !log);
+    logTab.classList.toggle("primary", log);
+  };
+  const filesTab = button("コンテンツ", () => select(false));
+  const logTab = button("ログ", () => select(true));
+  const element = h("div", { className: "content" }, h("div", { className: "tabs" }, filesTab, logTab), files, logs.element, menu, picker);
+  select(false);
   element.ondragover = (e) => e.dataTransfer?.types.includes("Files") && e.preventDefault();
   element.ondrop = (e) => {
     if (!e.dataTransfer?.files.length) return;
     e.preventDefault();
     void importFiles(e.dataTransfer.files);
   };
-  const plus = element.querySelector("button")!;
+  const plus = files.querySelector("button")!; // タブではなく、ツールバーの「＋」
   plus.ariaLabel = "新規作成";
   plus.onclick = (e) => showMenu(e, newItems);
   element.onkeydown = (e) => e.stopPropagation(); // Deleteなどでオブジェクトが消えないように
   const abort = new AbortController();
   listenAll("pointerdown", (e) => { if (!menu.contains(e.target as Node)) menu.hidden = true; }, { signal: abort.signal });
-  return { element, render, setView, createUi: () => void create("ui"), dispose: () => abort.abort() };
+  return { element, render, setView, createUi: () => void create("ui"), log: logs.add, dispose: () => abort.abort() };
 }

@@ -22,29 +22,37 @@ const statement = { previousStatement: null, nextStatement: null, inputsInline: 
 const event = (type: string, label: string) => ({
   type, message0: `${label} %1 %2`, args0: [{ type: "input_dummy" }, { type: "input_statement", name: "DO" }], colour: 45,
 });
-const xyz = (type: string, head: string, tail: string) => ({
-  type, message0: `${head} X %2 Y %3 Z %4 ${tail}`, args0: [target, value("X", "Number"), value("Y", "Number"), value("Z", "Number")],
+const xyz = (type: string, head: string, tail: string, unit = "") => ({
+  type, message0: `${head} X %2${unit} Y %3${unit} Z %4${unit} ${tail}`, args0: [target, value("X", "Number"), value("Y", "Number"), value("Z", "Number")],
   colour: 210, ...statement,
 });
 
 Blockly.common.defineBlocksWithJsonArray([
   event("egm_start", "開始したとき"),
-  event("egm_update", "毎フレーム"),
+  // AGAIN: 前の回が「秒待つ」で終わっていなくても、次のフレームでまた始めるか
+  { ...event("egm_update", "毎フレーム"), message0: "毎フレーム 実行中でも次を始める %1 %2 %3",
+    args0: [{ type: "field_checkbox", name: "AGAIN", checked: false }, { type: "input_dummy" }, { type: "input_statement", name: "DO" }],
+    tooltip: "チェックすると、前の回が待っている間も、次のフレームで同じ処理をもう一度始めます" },
   { type: "egm_dt", message0: "前のフレームからの秒数", output: "Number", colour: 45 },
   { type: "egm_key", message0: "%1 キーが押されている", args0: [dropdown("KEY", KEYS)], output: "Boolean", colour: 180 },
   { type: "egm_self", message0: "このオブジェクト", output: "Object", colour: 210 },
   { type: "egm_find", message0: "名前が %1 のオブジェクト", args0: [value("NAME", "String")], output: "Object", colour: 210 },
-  xyz("egm_move", "%1 を", "だけ移動"),
-  xyz("egm_set_position", "%1 の位置を", "にする"),
+  xyz("egm_move", "%1 を", "だけ移動", " ㍍⊃"),
+  xyz("egm_set_position", "白井ブロック %1 の位置を", "にする", " ㍍⊃"),
   xyz("egm_set_rotation", "%1 の回転(度)を", "にする"),
   xyz("egm_set_scale", "%1 の拡大率を", "にする"),
   { type: "egm_rotate", message0: "%1 を %2 軸で %3 度回転", args0: [target, dropdown("AXIS", AXES), value("DEG", "Number")], colour: 210, ...statement },
   { type: "egm_get", message0: "%1 の %2 %3", args0: [target, dropdown("PROP", [["位置", "position"], ["回転(度)", "rotation"], ["拡大率", "scale"]]), dropdown("AXIS", AXES)], output: "Number", inputsInline: true, colour: 210 },
   { type: "egm_visible", message0: "%1 を %2", args0: [target, dropdown("ON", [["表示する", "true"], ["隠す", "false"]])], colour: 210, ...statement },
+  { type: "egm_set_prop", message0: "%1 の %2 を %3 にする", args0: [target, dropdown("PROP", [["名前", "name"], ["色", "color"], ["視野角", "fov"], ["平行投影", "ortho"], ["映る縦の長さ", "size"], ["ミュート", "muted"], ["距離で音量を変える", "falloff"]]), value("VALUE")], colour: 210, ...statement },
+  { type: "egm_get_prop", message0: "%1 の %2", args0: [target, dropdown("PROP", [...[["名前", "name"], ["色", "color"], ["視野角", "fov"], ["平行投影", "ortho"], ["映る縦の長さ", "size"], ["ミュート", "muted"], ["距離で音量を変える", "falloff"]], ["カメラ番号", "cameraNo"]])], output: null, inputsInline: true, colour: 210 },
+  { type: "egm_use_camera", message0: "カメラを %1 に切り替える", args0: [value("CAMERA")], colour: 210, ...statement },
+  { type: "egm_current_camera", message0: "使用中のカメラ", output: "Object", colour: 210 },
   { type: "egm_set_shared", message0: "ゲーム変数 %1 を %2 にする", args0: [value("NAME", "String"), value("VALUE")], colour: 310, ...statement },
   { type: "egm_change_shared", message0: "ゲーム変数 %1 を %2 増やす", args0: [value("NAME", "String"), value("VALUE", "Number")], colour: 310, ...statement },
   { type: "egm_get_shared", message0: "ゲーム変数 %1", args0: [value("NAME", "String")], output: null, colour: 310 },
-  { type: "egm_log", message0: "ログに出す %1", args0: [value("TEXT")], colour: 160, ...statement },
+  { type: "egm_log", message0: "ログを出す。 %1", args0: [value("TEXT")], colour: 160, ...statement },
+  { type: "egm_flow_log", message0: "ログ米を流す。 %1", args0: [value("TEXT")], colour: 160, ...statement },
 ]);
 
 const arg = (b: Blockly.Block, name: string, fallback = "0") => gen.valueToCode(b, name, Order.NONE) || fallback;
@@ -72,10 +80,15 @@ gen.forBlock["egm_get"] = (b) => {
   return prop === "rotation" ? [`${code} * 180 / Math.PI`, Order.DIVISION] : [code, Order.MEMBER];
 };
 gen.forBlock["egm_visible"] = (b) => `${object(b)}.visible = ${b.getFieldValue("ON")};\n`;
+gen.forBlock["egm_set_prop"] = (b) => `${object(b)}.${b.getFieldValue("PROP")} = ${arg(b, "VALUE")};\n`;
+gen.forBlock["egm_get_prop"] = (b) => [`${object(b)}.${b.getFieldValue("PROP")}`, Order.MEMBER];
+gen.forBlock["egm_use_camera"] = (b) => `game.camera.use(${arg(b, "CAMERA", "1")});\n`;
+gen.forBlock["egm_current_camera"] = () => ["game.camera.current", Order.MEMBER];
 gen.forBlock["egm_set_shared"] = (b) => `game.vars[${name(b)}] = ${arg(b, "VALUE")};\n`;
 gen.forBlock["egm_change_shared"] = (b) => `game.vars[${name(b)}] = (Number(game.vars[${name(b)}]) || 0) + (${arg(b, "VALUE")});\n`;
 gen.forBlock["egm_get_shared"] = (b) => [`game.vars[${name(b)}]`, Order.MEMBER];
 gen.forBlock["egm_log"] = (b) => `game.log(${arg(b, "TEXT", "''")});\n`;
+gen.forBlock["egm_flow_log"] = (b) => `game.flowLog(${arg(b, "TEXT", "''")});\n`;
 
 // 待つ・構造体・ベクトル・BGMと効果音
 const BGM = [["一時停止", "pauseBgm"], ["再開", "resumeBgm"], ["最初から再生", "restartBgm"], ["停止", "stopBgm"]];

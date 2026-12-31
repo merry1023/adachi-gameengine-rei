@@ -105,7 +105,7 @@ export function createViewport(events: Events) {
         pivot.position.set(0, 0, 0);
         world.forEach((p) => pivot.position.add(p));
         pivot.position.divideScalar(world.length);
-        pivot.quaternion.copy(mesh.quaternion); // 拡大はオブジェクトの軸
+        mesh.getWorldQuaternion(pivot.quaternion); // 拡大はオブジェクトの軸
         rememberPivot();
         proxy = pivot;
         let moved = start;
@@ -124,20 +124,30 @@ export function createViewport(events: Events) {
           events.onGeometry(editId!, moved);
         };
       }
-    } else if (selected.length === 1) {
+    } else if (selected.length === 1 && !meshes.get(selected[0])?.parent?.userData.isObject) {
       proxy = meshes.get(selected[0]);
       commitPivot = () => proxy && events.onTransform([toTransform(proxy)]);
-    } else if (selected.length > 1) {
-      const chosen = selected.flatMap((id) => meshes.get(id) ?? []);
+    } else if (selected.length) {
+      // masterも選ばれているmaidは、masterと一緒に動くので除く
+      const chosen = selected.flatMap((id) => meshes.get(id) ?? []).filter((m) => {
+        for (let p = m.parent; p; p = p.parent) if (p.userData.isObject && selected.includes(p.name)) return false;
+        return true;
+      });
+      const starts = chosen.map((m) => { m.updateWorldMatrix(true, false); return m.matrixWorld.clone(); });
       pivot.position.set(0, 0, 0);
-      chosen.forEach((m) => pivot.position.add(m.position));
+      starts.forEach((s) => pivot.position.add(new THREE.Vector3().setFromMatrixPosition(s)));
       pivot.position.divideScalar(chosen.length);
+      if (chosen.length === 1) chosen[0].getWorldQuaternion(pivot.quaternion); // 拡大はオブジェクトの軸
       rememberPivot();
       proxy = pivot;
-      const starts = chosen.map((m) => { m.updateMatrix(); return m.matrix.clone(); });
       applyPivot = () => {
         const d = delta();
-        chosen.forEach((m, i) => d.clone().multiply(starts[i]).decompose(m.position, m.quaternion, m.scale));
+        chosen.forEach((m, i) => {
+          // ワールドで動かしてから、master基準の値に戻す
+          const next = d.clone().multiply(starts[i]);
+          if (m.parent) next.premultiply(m.parent.matrixWorld.clone().invert());
+          next.decompose(m.position, m.quaternion, m.scale);
+        });
       };
       commitPivot = () => events.onTransform(chosen.map(toTransform));
     }
@@ -149,7 +159,7 @@ export function createViewport(events: Events) {
   gizmo.addEventListener("mouseUp", () => { if (gizmoMoved) { commitPivot(); target(); } });
 
   const remove = (id: string, m: THREE.Mesh) => {
-    scene.remove(m);
+    m.removeFromParent();
     disposeMesh(m);
     meshes.delete(id);
   };
@@ -283,7 +293,7 @@ export function createViewport(events: Events) {
 
   function startEdit(id: string) {
     const o = objects.find((x) => x.id === id), mesh = meshes.get(id);
-    if (!o || !mesh || o.type === "image" || o.type === "sound" || o.type === "model") return;
+    if (!o || !mesh || o.type === "image" || o.type === "sound" || o.type === "model" || o.type === "camera") return;
     finish(false);
     editId = id;
     objectMode = true;
@@ -585,6 +595,11 @@ export function createViewport(events: Events) {
         if (!m) { m = createMesh(); meshes.set(o.id, m); scene.add(m); }
         if (o.id !== editId) applyObject(m, o, files, true);
       }
+      for (const o of objects) {
+        const m = meshes.get(o.id)!, parent = (o.master && meshes.get(o.master)) || scene;
+        if (m.parent !== parent) parent.add(m);
+      }
+      scene.updateMatrixWorld();
       const edited = editId ? objects.find((o) => o.id === editId) : undefined;
       if (editId && (!edited || selected.length !== 1 || selected[0] !== editId)) return stopEdit();
       if (edited) {

@@ -1,8 +1,8 @@
-import { readBackup, supported } from "../core/backup";
+import { readBackup, removeProjectFolder, supported } from "../core/backup";
 import { createProject, parseProject, type Project } from "../core/project";
 import { deleteProject, getProject, listProjects, saveProject } from "../core/storage";
-import { button, dialog, h } from "./dom";
-import { projectSettings } from "./settings";
+import { button, confirmDialog, dialog, h } from "./dom";
+import { updateProjectSettings } from "./settings";
 
 const field = (label: string, input: HTMLElement) => h("label", {}, label, input);
 
@@ -38,7 +38,7 @@ export async function renderHome(root: HTMLElement) {
     h("a", { href: `#edit-${p.id}`, className: "title" }, p.name),
     h("p", {}, p.description || `更新 ${new Date(p.updatedAt).toLocaleString("ja-JP")}`),
     h("div", { className: "actions" },
-      button("設定", async () => { if (await projectSettings(p)) refresh(); }),
+      button("常識改変", async () => { if (await updateProjectSettings(p)) refresh(); }),
       button("複製", async () => {
         await saveProject({ ...structuredClone(p), id: crypto.randomUUID(), name: `${p.name} のコピー` });
         refresh();
@@ -48,7 +48,8 @@ export async function renderHome(root: HTMLElement) {
         download({ ...full, files: full.files?.map(({ blob, ...f }) => f) });
       }),
       button("削除", async () => {
-        if (!(await dialog(`「${p.name}」を削除しますか?`, "削除する", h("p", {}, "元に戻せません。")))) return;
+        if (!(await confirmDialog(`「${p.name}」を削除しても大丈夫か。`, h("p", {}, "保存先フォルダに書き出したファイルも削除します。元に戻せません。")))) return;
+        try { await removeProjectFolder(p.id); } catch { alert("フォルダ内のファイルは削除できませんでした。"); }
         await deleteProject(p.id);
         refresh();
       }, "danger")));

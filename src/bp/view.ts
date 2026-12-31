@@ -4,6 +4,7 @@ import type { ProjectFile } from "../core/files";
 import { button, dialog, h } from "../editor/dom";
 import { createAddMenu } from "./addmenu";
 import { catalog, type Assets } from "./catalog";
+import { generate } from "./compile";
 import "./blocks";
 import { setUiFiles } from "./uiblocks";
 
@@ -41,7 +42,20 @@ export function createBpView(element: HTMLElement, file: ProjectFile, onChange: 
     const s = stage.getBoundingClientRect();
     menu.center(s.left + s.width / 3, s.top + s.height / 3);
   }, "primary");
-  const bar = h("div", { className: "toolbar" }, add,
+  // 変換後のJavaScript(読むだけ)。ボタンを押すと右から出る
+  const preview = h("pre", { className: "bp-preview" });
+  const showCode = () => {
+    if (!preview.classList.contains("open")) return;
+    try { preview.textContent = generate(ws); }
+    catch (e) { preview.textContent = `変換できませんでした: ${e}`; }
+  };
+  const toggle = button("コードを見る", () => {
+    toggle.ariaPressed = String(preview.classList.toggle("open"));
+    showCode();
+  });
+  toggle.ariaPressed = "false";
+
+  const bar = h("div", { className: "toolbar" }, add, toggle,
     button("整頓", () => ws.cleanUp()), button("コンパイル(jsを書き出す)", onCompile),
     h("span", { className: "note" }, "右クリックでも追加できます。イベントにつないだブロックが動きます。"));
   element.replaceChildren(bar, stage, menu.element);
@@ -55,6 +69,7 @@ export function createBpView(element: HTMLElement, file: ProjectFile, onChange: 
     zoom: { controls: true, wheel: true, startScale: 0.9 },
     move: { scrollbars: true, drag: true, wheel: false },
   });
+  stage.append(preview);
   ws.showContextMenu = (e: Event) => {
     const { clientX, clientY } = e as PointerEvent;
     menu.open(clientX, clientY);
@@ -80,6 +95,7 @@ export function createBpView(element: HTMLElement, file: ProjectFile, onChange: 
   ws.addChangeListener(Blockly.Events.disableOrphans);
   ws.addChangeListener((e) => {
     if (broken || e.isUiEvent) return;
+    showCode();
     const next = JSON.stringify(Blockly.serialization.workspaces.save(ws));
     if (next === file.code) return;
     file.code = next; // 再生にすぐ反映する
@@ -92,6 +108,13 @@ export function createBpView(element: HTMLElement, file: ProjectFile, onChange: 
 
   return {
     focus: () => Blockly.svgResize(ws),
+    reveal({ block }: { block?: string }) {
+      const found = block ? ws.getBlockById(block) : null;
+      if (!found) return;
+      Blockly.svgResize(ws);
+      ws.centerOnBlock(found.id);
+      found.select();
+    },
     hide() { menu.close(); Blockly.hideChaff(); },
     destroy() {
       flush();
