@@ -47,6 +47,8 @@ Blockly.common.defineBlocksWithJsonArray([
   xyz("egm_set_scale", "%1 の拡大率を", "にする"),
   { type: "egm_rotate", message0: "%1 を %2 軸で %3 度回転", args0: [target, dropdown("AXIS", AXES), value("DEG", "Number")], colour: 210, ...statement },
   { type: "egm_get", message0: "%1 の %2 %3", args0: [target, dropdown("PROP", [["位置", "position"], ["回転(度)", "rotation"], ["拡大率", "scale"]]), dropdown("AXIS", AXES)], output: "Number", inputsInline: true, colour: 210 },
+  { type: "egm_distance", message0: "%1 と %2 の距離 ㍍⊃", args0: [value("A"), value("B")], output: "Number", inputsInline: true, colour: 210 },
+  { type: "egm_look_at", message0: "%1 を %2 の方に向ける", args0: [target, value("TO")], colour: 210, ...statement },
   { type: "egm_visible", message0: "%1 を %2", args0: [target, dropdown("ON", [["表示する", "true"], ["隠す", "false"]])], colour: 210, ...statement },
   { type: "egm_set_prop", message0: "%1 の %2 を %3 にする", args0: [target, dropdown("PROP", [["名前", "name"], ["色", "color"], ["視野角", "fov"], ["平行投影", "ortho"], ["映る縦の長さ", "size"], ["ミュート", "muted"], ["距離で音量を変える", "falloff"]]), value("VALUE")], colour: 210, ...statement },
   { type: "egm_get_prop", message0: "%1 の %2", args0: [target, dropdown("PROP", [...[["名前", "name"], ["色", "color"], ["視野角", "fov"], ["平行投影", "ortho"], ["映る縦の長さ", "size"], ["ミュート", "muted"], ["距離で音量を変える", "falloff"]], ["カメラ番号", "cameraNo"]])], output: null, inputsInline: true, colour: 210 },
@@ -88,6 +90,8 @@ gen.forBlock["egm_get"] = (b) => {
   const code = `${object(b)}.${prop}.${b.getFieldValue("AXIS")}`;
   return prop === "rotation" ? [`${code} * 180 / Math.PI`, Order.DIVISION] : [code, Order.MEMBER];
 };
+gen.forBlock["egm_distance"] = (b) => [`game.distance(${arg(b, "A", "obj")}, ${arg(b, "B", "obj")})`, Order.FUNCTION_CALL];
+gen.forBlock["egm_look_at"] = (b) => `game.lookAt(${object(b)}, ${arg(b, "TO", "obj")});\n`;
 gen.forBlock["egm_visible"] = (b) => `${object(b)}.visible = ${b.getFieldValue("ON")};\n`;
 gen.forBlock["egm_set_prop"] = (b) => `${object(b)}.${b.getFieldValue("PROP")} = ${arg(b, "VALUE")};\n`;
 gen.forBlock["egm_get_prop"] = (b) => [`${object(b)}.${b.getFieldValue("PROP")}`, Order.MEMBER];

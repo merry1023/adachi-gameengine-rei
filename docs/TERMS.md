@@ -88,3 +88,9 @@
 | マウスボタン(0左・1中央・2右) | `game.input.isDown("Mouse0")`(`isPressed`・`isReleased`も同じ) |
 | マウスの位置・移動量・ホイール | `game.input.mouse.x / y / nx / ny / dx / dy / wheel / inside` |
 | 画面の大きさ・全画面 | `game.screen.width / height / fullscreen()` |
+
+## 距離と向き(js)
+| 内容 | js |
+|---|---|
+| 2つの間の距離 | `game.distance(a, b)`(オブジェクトかベクトル) |
+| 対象の方を向く | `game.lookAt(obj, target)` |

@@ -74,6 +74,7 @@
 ## 7. 再生とエクスポート
 - ✅ `sandbox="allow-scripts"` の iframe で実行
 - ✅ ゲーム内カメラの設定(カメラオブジェクト)
+- ✅ 距離を調べる・対象の方を向く
 - ✅ 入力: キーを押した・離した瞬間、マウス、全画面表示
 - ⬜ ZIP（`index.html`、`runtime.js`、`game.js`。ES Modulesと `fetch` は使わない）
 
