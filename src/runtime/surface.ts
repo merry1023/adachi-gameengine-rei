@@ -123,3 +123,26 @@ export function syncMedia(mesh: THREE.Object3D, o: SceneObject, files: ProjectFi
   }
   return (id?: string) => (id ? cache.get(id)?.texture ?? null : null);
 }
+
+/** 面ごとの向きをUVに反映する。元のUVを残して毎回そこから計算する */
+export function turnFaces(geometry: THREE.BufferGeometry, o: SceneObject) {
+  const uv = geometry.getAttribute("uv") as THREE.BufferAttribute | undefined;
+  if (!uv || !isShape(o.type) || o.geometry) return;
+  if (!o.faceTurns && !geometry.userData.uv) return;
+  const original = (geometry.userData.uv ??= uv.array.slice()) as Float32Array;
+  uv.array.set(original);
+  const turn = (i: number, degrees: number) => {
+    let u = original[i * 2], v = original[i * 2 + 1];
+    for (let n = ((Math.round(degrees / 90) % 4) + 4) % 4; n > 0; n--) [u, v] = [1 - v, u];
+    uv.setXY(i, u, v);
+  };
+  const slots = Object.entries(SHAPE_FACES[o.type]) as [Face, number][];
+  if (!slots.length) for (let i = 0; i < uv.count; i++) turn(i, o.faceTurns?.all ?? 0);
+  else for (const group of geometry.groups) {
+    const face = slots.find(([, index]) => index === group.materialIndex)?.[0];
+    const degrees = (face && o.faceTurns?.[face]) ?? o.faceTurns?.all ?? 0;
+    const end = Math.min(group.start + group.count, geometry.index?.count ?? uv.count);
+    for (let k = group.start; k < end; k++) turn(geometry.index ? geometry.index.getX(k) : k, degrees);
+  }
+  uv.needsUpdate = true;
+}

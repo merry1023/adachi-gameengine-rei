@@ -51,6 +51,7 @@ export interface SceneObject {
   camera?: CameraData;
   text?: TextData;
   faces?: Partial<Record<Face, string>>; // 面に表示する画像・動画の素材ID
+  faceTurns?: Partial<Record<Face, number>>; // 面ごとの向き(時計回りの角度。0・90・180・270)
   videoMuted?: boolean;
   videoLoop?: boolean; // 省略時はループする
 }

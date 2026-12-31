@@ -116,6 +116,15 @@ export function createGameApi(files: ProjectFile[], info: Record<string, AudioIn
       }
       refresh(obj);
     },
+    /** 面の画像・動画の向きを変える(時計回り。90度きざみ) */
+    turn(obj: THREE.Object3D, degrees: unknown, face?: unknown) {
+      const o = state(obj), key = faceName(o, face), value = Number(degrees);
+      if (!Number.isFinite(value)) throw new Error(`向きは角度で指定してください: ${degrees}`);
+      const snapped = (((Math.round(value / 90) % 4) + 4) % 4) * 90;
+      if (o.faceTurns?.[key] === snapped && key !== "all") return;
+      o.faceTurns = key === "all" ? { all: snapped } : { ...o.faceTurns, [key]: snapped };
+      refresh(obj);
+    },
     pause: (obj: THREE.Object3D) => paused(obj, true),
     resume: (obj: THREE.Object3D) => paused(obj, false),
     restart(obj: THREE.Object3D) { eachVideo(obj, (el) => seek(el, 0)); paused(obj, false); },

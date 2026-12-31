@@ -68,7 +68,15 @@ export function faceFields(o: SceneObject, files: ProjectFile[], patch: Change) 
       e.preventDefault();
       set(id!);
     };
-    section.append(row);
+    const turn = h("select", { ariaLabel: `${FACES[face]}の向き` }, ...(face === "all" ? [] : [h("option", { value: "" }, "向き: 全体に合わせる")]),
+      ...[0, 90, 180, 270].map((d) => h("option", { value: String(d) }, `向き: ${d}°`)));
+    turn.value = String(o.faceTurns?.[face] ?? (face === "all" ? 0 : ""));
+    turn.onchange = () => {
+      const next = { ...o.faceTurns, [face]: Number(turn.value) };
+      if (turn.value === "") delete next[face];
+      patch({ faceTurns: Object.keys(next).length ? next : undefined });
+    };
+    section.append(row, turn);
   }
   if (Object.values(o.faces ?? {}).some((id) => list.some((f) => f.id === id && mediaType(f) === "video"))) {
     section.append(
