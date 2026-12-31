@@ -23,7 +23,7 @@ import type { AudioInfo } from "../runtime/audio";
 import { allowFolder, chooseFolder, clearFolder, flushBackup, getSource, scheduleBackup, setSource, supported } from "../core/backup";
 import { ELEMENTS, type ElementKind } from "./polyedit";
 import { button, confirmDialog, createPopup, dialog, h } from "./dom";
-import { play } from "./play";
+import { openPlayWindow, play } from "./play";
 import { createViewport, type Mode } from "./viewport";
 
 export function createEditor(project: Project) {
@@ -284,8 +284,12 @@ export function createEditor(project: Project) {
     });
   };
   let starting = false;
-  const startPlay = async () => {
+  let stopPlay: (() => void) | undefined;
+  const startPlay = async (fromStart = false, showLog = false) => {
     if (starting) return;
+    stopPlay?.();
+    const win = openPlayWindow(project.screen);
+    if (!win) return report("再生ウィンドウを開けません。ポップアップを許可してください。");
     starting = true;
     const used = new Set(everything().flatMap((o) => [o.asset, ...Object.values(o.faces ?? {})]));
     const folders = new Set(files.filter((f) => used.has(f.id) && mediaType(f) === "model").map((f) => f.parent));
@@ -302,15 +306,18 @@ export function createEditor(project: Project) {
         for (const f of sound) await audioInfo(f.data!).then((x) => (info[f.id] = x), () => {});
       }
     } catch {
+      win.close();
       return report("再生の準備ができませんでした。ページを再読み込みしてください。");
     } finally {
       starting = false;
     }
     sounds.setPaused(true);
-    play(structuredClone({ objects, files: list, levelId: level.id,
-      levels: project.levels.map((l) => ({ id: l.id, name: l.name, scripts: l.scripts, objects: l === level ? objects : cleanMasters(l.objects.filter(isSceneObject)) })), audioInfo: info,
-      levelScripts: level.scripts ?? [], lastOrder: project.lastOrder, globalScripts: project.globalScripts ?? [] }), project.screen,
-      () => sounds.setPaused(!!current && !detached.has("scene")), (text, error, place) => content.log(text, error, place));
+    const first = (fromStart && project.levels.find((l) => l.id === project.startLevelId)) || level;
+    const objectsOf = (l: typeof level) => (l === level ? objects : cleanMasters(l.objects.filter(isSceneObject)));
+    stopPlay = play(win, structuredClone({ objects: objectsOf(first), files: list, levelId: first.id,
+      levels: project.levels.map((l) => ({ id: l.id, name: l.name, scripts: l.scripts, objects: objectsOf(l) })), audioInfo: info,
+      levelScripts: first.scripts ?? [], lastOrder: project.lastOrder, globalScripts: project.globalScripts ?? [] }),
+      () => sounds.setPaused(!!current && !detached.has("scene")), (text, error, place) => content.log(text, error, place), showLog);
   };
   const toolbar = h("div", { className: "toolbar" });
 
@@ -756,7 +763,16 @@ export function createEditor(project: Project) {
       ["フォルダへの保存を許可", supported ? folderAction(allowFolder) : undefined],
       ["フォルダへの保存をやめる", supported ? () => void clearFolder().then(() => report("フォルダへの保存を解除しました")) : undefined]]],
   ], abort.signal);
-  menubar.append(button("▶ 再生", () => void startPlay(), "primary"));
+  const playMenu = button("▾", () => {
+    const r = playMenu.getBoundingClientRect();
+    popup.open(r.left, r.bottom + 2, [
+      ["編集中のレベルから再生", () => void startPlay()],
+      ["開始レベルから再生(本番と同じ)", () => void startPlay(true)],
+      ["ログを開いて再生", () => void startPlay(false, true)],
+    ]);
+  }, "primary");
+  playMenu.ariaLabel = "再生方法を選ぶ";
+  menubar.append(h("span", { className: "play-split" }, button("▶ 再生", () => void startPlay(), "primary"), playMenu));
   const element = h("div", { className: "editor" }, popup.element, menubar,
     nav, h("section", {}, tabs, scenePane, placeholder, codePane), inspector, content.element);
   const splitters = createSplitters(element, { nav, aside: inspector, content: content.element });
@@ -764,5 +780,5 @@ export function createEditor(project: Project) {
   content.render();
   renderTabs();
 
-  return { element, unsaved: () => [...open.values()].some((v) => v.unsaved?.()), dispose() { flushBackup(); dockAll(); abort.abort(); open.forEach((v) => v.destroy()); content.dispose(); popup.dispose(); sounds.dispose(); viewport.dispose(); } };
+  return { element, unsaved: () => [...open.values()].some((v) => v.unsaved?.()), dispose() { stopPlay?.(); flushBackup(); dockAll(); abort.abort(); open.forEach((v) => v.destroy()); content.dispose(); popup.dispose(); sounds.dispose(); viewport.dispose(); } };
 }

@@ -27,7 +27,8 @@ for (const type of ["pointerdown", "keydown", "contextmenu"] as const)
 /** ブラウザ(OS)の右クリックメニューを出さない */
 export const blockContextMenu = () => listenAll("contextmenu", (e) => e.preventDefault(), { capture: true });
 
-export function openWindow(title: string, width: number, height: number) {
+/** sharedがfalseなら、エディタのキー操作を付けない(再生ウィンドウ) */
+export function openWindow(title: string, width: number, height: number, shared = true) {
   const win = window.open("", "", `popup,width=${Math.round(width)},height=${Math.round(height)}`);
   if (!win) return;
   win.document.title = title;
@@ -36,8 +37,10 @@ export function openWindow(title: string, width: number, height: number) {
     if (copy.href) copy.href = (style as HTMLLinkElement).href; // about:blankでは相対パスが使えない
     win.document.head.append(copy);
   }
-  windows.add(win);
-  entries.forEach((entry) => win.addEventListener(...entry));
+  if (shared) {
+    windows.add(win);
+    entries.forEach((entry) => win.addEventListener(...entry));
+  }
   return win;
 }
 
