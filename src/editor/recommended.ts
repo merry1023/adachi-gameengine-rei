@@ -1,5 +1,5 @@
 // 再生ウィンドウ側で行う「エンジン開発者のおすすめ」。ゲーム画面(sandbox)からはページを開けないため
-import { ABE_URL, TRIAL_SITES } from "../core/recommended";
+import { ABE_URL, TRIAL_POST, TRIAL_SITES } from "../core/recommended";
 
 export function createRecommended(win: Window, focusGame: () => void) {
   const doc = win.document;
@@ -32,9 +32,12 @@ export function createRecommended(win: Window, focusGame: () => void) {
       const video = node("iframe", { title: "動画", src: `https://www.youtube.com/embed/${id}?autoplay=1`, allow: "autoplay; fullscreen; encrypted-media", referrerPolicy: "strict-origin-when-cross-origin" });
       show(value, video, link(value));
     } else if (kind === "trial" && Object.hasOwn(TRIAL_SITES, value)) {
-      // URLを表示するだけで、開かない
+      // Xの埋め込みは自動再生できないので、再生ボタンを押して見る
       const [name, url] = TRIAL_SITES[value];
-      show(value, node("p", { textContent: "これは「試練」だ" }), node("p", { textContent: name }), node("p", { className: "url", textContent: url }));
+      const video = node("iframe", { title: "動画", src: `https://platform.twitter.com/embed/Tweet.html?id=${TRIAL_POST.split("/").pop()}&theme=dark`, allow: "autoplay; fullscreen; encrypted-media" });
+      const site = node("p", { textContent: `${name}: ` });
+      site.append(link(url));
+      show(value, node("p", { textContent: "これは「試練」だ" }), video, link(TRIAL_POST), site);
     } else if (kind === "abe") {
       if (win.performance.now() - opened < 2000) return;
       opened = win.performance.now();

@@ -2,7 +2,10 @@
 export const RICKROLL_URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
 export const ABE_URL = "https://abehiroshi.la.coocan.jp/";
 
-/** 「これは『試練』だ」の表示先 */
+/** 「これは『試練』だ」で再生する投稿 */
+export const TRIAL_POST = "https://x.com/CatusPrime/status/1168998171198074882";
+
+/** 「これは『試練』だ」で案内する公式サイト */
 export const TRIAL_SITES: Record<string, [name: string, url: string]> = {
   typemoon: ["TYPE-MOON公式サイト", "https://www.typemoon.com/"],
   ufotable: ["ufotable公式サイト", "https://www.ufotable.com/"],
