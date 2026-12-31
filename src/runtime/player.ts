@@ -5,6 +5,7 @@ import type { SceneObject } from "../core/scene";
 import { applyObject, createMesh, createSounds } from "./shapes";
 import { createGameAudio, type AudioInfo } from "./audio";
 import { createStruct } from "../core/struct";
+import { createFlowLog } from "./flowlog";
 
 export interface GameData {
   objects: SceneObject[];
@@ -114,6 +115,7 @@ async function run(data: GameData) {
     input: { isDown: (code: string) => held.has(code) },
     find: (name: string) => scene.getObjectByName(name),
     log: (...args: unknown[]) => send("log", args.map(String).join(" ")),
+    flowLog: createFlowLog(),
     vars: {} as Record<string, unknown>,
     camera: {
       /** 番号か名前でカメラを切り替える */

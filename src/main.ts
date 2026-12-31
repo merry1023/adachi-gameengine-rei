@@ -1,4 +1,5 @@
 import { blockContextMenu } from "./editor/windows";
+import { showTooltips } from "./editor/tooltips";
 import { getProject, saveProject } from "./core/storage";
 import { allowFolder, folderState, getSource, openFromFolder, setSource, supported } from "./core/backup";
 import { button, confirmDialog, h } from "./editor/dom";
@@ -64,3 +65,4 @@ addEventListener("hashchange", route);
 route();
 
 blockContextMenu();
+showTooltips();

@@ -13,7 +13,7 @@ import { createPreview } from "./preview";
 import { createSplitters } from "./splitter";
 import { createTextView } from "./textview";
 import { createStructView } from "./structview";
-import { closeWindow, listenAll, openWindow } from "./windows";
+import { allDocuments, closeWindow, listenAll, openWindow } from "./windows";
 import { structName } from "../core/struct";
 import { mediaType, uniqueName, type ProjectFile } from "../core/files";
 import { createSounds, mergeObjects } from "../runtime/shapes";
@@ -586,9 +586,20 @@ export function createEditor(project: Project) {
     view.value = loadTileView();
     if (await dialog("表示設定", "保存", h("label", {}, "コンテンツウィンドウの表示", view))) content.setView(view.value as TileView);
   };
+  /** 幻想殺し: 画面に出ているチェックボックスをすべてOFFにする */
+  const imagineBreaker = async () => {
+    if (!(await confirmDialog("表示中のチェックボックスをすべてOFFにしても大丈夫か。"))) return;
+    // 1つ外すと画面が作り直されることがあるので、毎回探し直す
+    for (let i = 0; i < 500; i++) {
+      const box = allDocuments().flatMap((d) => [...d.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked')])
+        .find((x) => x.checkVisibility());
+      if (!box) break;
+      box.click();
+    }
+  };
   const menubar = createMenubar([
     ["ファイル", () => [["ホームへ戻る", () => { location.hash = ""; }]]],
-    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索(Ctrl+P)", search], ["元に戻す", () => travel(past, future)], ["やり直し", () => travel(future, past)],
+    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索(Ctrl+P)", search], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["元に戻す", () => travel(past, future)], ["やり直し", () => travel(future, past)],
       ["複製", selected.length && !viewport.editing ? duplicate : undefined], ["削除", selected.length && !viewport.editing ? remove : undefined]]],
     ["常識改変", () => [["常識改変を開く", async () => { if (await updateProjectSettings(project)) { document.querySelector("h1")!.textContent = project.name; backup(); } }]]],
     ["UI", () => [["UIエディタ(準備中)"]]],
