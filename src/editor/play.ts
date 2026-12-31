@@ -144,7 +144,7 @@ export function play(win: Window, data: GameData, onClose: () => void, onLog: (t
     if (egm === "ready") {
       const begin = () => { frame.contentWindow!.postMessage({ egmData: data }, "*"); frame.focus(); };
       // 新しいタブを開くゲームは、始める前にポップアップが許可されているか確かめる
-      if (!data.files.some((f) => f.code?.includes("game.abe("))) return begin();
+      if (!data.files.some((f) => f.code?.includes("game.abeHiroshi("))) return begin();
       const probe = win.open("", "_blank");
       if (probe) { probe.close(); return begin(); }
       const gate = el("div", "fullscreen-gate popup-gate");
