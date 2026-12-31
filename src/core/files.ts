@@ -1,3 +1,4 @@
+import { randomGreeting } from "./greetings";
 export interface ProjectFile {
   id: string;
   name: string;
@@ -33,7 +34,9 @@ export function uniqueName(files: ProjectFile[], name: string, parent?: string, 
   return result;
 }
 
-export const TEMPLATE = `function start(obj, game) {
+/** 新しいjsファイルの中身 */
+export const newScript = () => `function start(obj, game) {
+  game.log(${JSON.stringify(randomGreeting())});
 }
 
 function update(obj, game, dt) {

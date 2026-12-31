@@ -124,13 +124,15 @@ export function createViewport(events: Events) {
           events.onGeometry(editId!, moved);
         };
       }
-    } else if (selected.length === 1 && !meshes.get(selected[0])?.parent?.userData.isObject) {
+    } else if (selected.length === 1 && !meshes.get(selected[0])?.userData.locked && !meshes.get(selected[0])?.parent?.userData.isObject) {
       proxy = meshes.get(selected[0]);
       commitPivot = () => proxy && events.onTransform([toTransform(proxy)]);
-    } else if (selected.length) {
+    } else if (selected.some((id) => meshes.get(id) && !meshes.get(id)!.userData.locked)) {
       // masterも選ばれているmaidは、masterと一緒に動くので除く
-      const chosen = selected.flatMap((id) => meshes.get(id) ?? []).filter((m) => {
-        for (let p = m.parent; p; p = p.parent) if (p.userData.isObject && selected.includes(p.name)) return false;
+      // 固定中のものは動かさない
+      const movable = selected.flatMap((id) => meshes.get(id) ?? []).filter((m) => !m.userData.locked);
+      const chosen = movable.filter((m) => {
+        for (let p = m.parent; p; p = p.parent) if (movable.includes(p as typeof m)) return false;
         return true;
       });
       const starts = chosen.map((m) => { m.updateWorldMatrix(true, false); return m.matrixWorld.clone(); });
@@ -298,7 +300,7 @@ export function createViewport(events: Events) {
 
   function startEdit(id: string) {
     const o = objects.find((x) => x.id === id), mesh = meshes.get(id);
-    if (!o || !mesh || !(isShape(o.type) || o.type === "mesh")) return;
+    if (!o || o.locked || !mesh || !(isShape(o.type) || o.type === "mesh")) return;
     finish(false);
     editId = id;
     objectMode = true;
@@ -619,6 +621,7 @@ export function createViewport(events: Events) {
         let m = meshes.get(o.id);
         if (!m) { m = createMesh(); meshes.set(o.id, m); scene.add(m); }
         if (o.id !== editId) applyObject(m, o, files, true);
+        m.userData.locked = o.locked;
       }
       for (const o of objects) {
         const m = meshes.get(o.id)!, parent = (o.master && meshes.get(o.master)) || scene;
@@ -626,7 +629,7 @@ export function createViewport(events: Events) {
       }
       scene.updateMatrixWorld();
       const edited = editId ? objects.find((o) => o.id === editId) : undefined;
-      if (editId && (!edited || selected.length !== 1 || selected[0] !== editId)) return stopEdit();
+      if (editId && (!edited || edited.locked || selected.length !== 1 || selected[0] !== editId)) return stopEdit();
       if (edited) {
         const mesh = meshes.get(edited.id)!;
         // 自分の確定以外で形が変わった(元に戻すなど)ときは選択を解除する

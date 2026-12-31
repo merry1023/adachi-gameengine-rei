@@ -1,5 +1,5 @@
 import { createLogView } from "./logview";
-import { mediaType, TEMPLATE, uniqueName, type ProjectFile } from "../core/files";
+import { mediaType, newScript, uniqueName, type ProjectFile } from "../core/files";
 import { button, confirmDialog, dialog, h } from "./dom";
 import { listenAll } from "./windows";
 
@@ -49,7 +49,7 @@ export function createContent(o: Options) {
     let name = await ask(title, initial);
     if (!name) return;
     if (kind !== "folder" && !name.endsWith(`.${kind}`)) name += `.${kind}`;
-    o.files().push({ id: crypto.randomUUID(), name: unique(name), kind, parent: folder, ...(kind === "js" && { code: TEMPLATE }), ...(kind === "bp" && { code: "" }) });
+    o.files().push({ id: crypto.randomUUID(), name: unique(name), kind, parent: folder, ...(kind === "js" && { code: newScript() }), ...(kind === "bp" && { code: "" }) });
     changed();
   };
   const importFiles = async (list: FileList) => {
