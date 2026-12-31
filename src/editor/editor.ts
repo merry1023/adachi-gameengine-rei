@@ -316,7 +316,12 @@ export function createEditor(project: Project) {
     if (starting) return;
     stopPlay?.();
     const win = openPlayWindow(project.screen);
-    if (!win) return report("再生ウィンドウを開けません。ポップアップを許可してください。");
+    if (!win) {
+      const note = h("p", {}, "ブラウザのアドレスバーで、このサイトのポップアップを「常に許可」にしてください。");
+      // ボタンを押した直後なら、ウィンドウを開ける
+      if (await dialog("許可を頼むこのとおりだorz", "許可して再生", note)) void startPlay(fromStart, showLog, fullscreen);
+      return;
+    }
     starting = true;
     const used = new Set(everything().flatMap((o) => [o.asset, ...Object.values(o.faces ?? {})]));
     const folders = new Set(files.filter((f) => used.has(f.id) && mediaType(f) === "model").map((f) => f.parent));

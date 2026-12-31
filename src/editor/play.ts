@@ -136,7 +136,22 @@ export function play(win: Window, data: GameData, onClose: () => void, onLog: (t
       lines(objects, state.objects);
       return;
     }
-    if (egm === "ready") { frame.contentWindow!.postMessage({ egmData: data }, "*"); frame.focus(); }
+    if (egm === "ready") {
+      const begin = () => { frame.contentWindow!.postMessage({ egmData: data }, "*"); frame.focus(); };
+      // 新しいタブを開くゲームは、始める前にポップアップが許可されているか確かめる
+      if (!data.files.some((f) => f.code?.includes("game.abe("))) return begin();
+      const probe = win.open("", "_blank");
+      if (probe) { probe.close(); return begin(); }
+      const gate = el("div", "fullscreen-gate popup-gate");
+      gate.append(el("p", "", "許可を頼むこのとおりだorz"),
+        el("p", "", "ブラウザのアドレスバーで、このサイトのポップアップを「常に許可」にしてください。"),
+        button("許可して始める", () => {
+          win.open("", "_blank")?.close();
+          gate.remove();
+          begin();
+        }));
+      doc.body.append(gate);
+    }
     else if (egm === "drawer") show();
     else if (egm === "rickroll" || egm === "trial" || egm === "abe") recommended(egm, String(text));
     else if (egm === "restart") frame.srcdoc = `${frame.srcdoc}`; // 読み直すと最初から

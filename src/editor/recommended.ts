@@ -13,7 +13,7 @@ export function createRecommended(win: Window, focusGame: () => void, data: Game
     const used = data.files.some((f) => f.code?.includes(`game.${kind}(`));
     const file = used && data.files.find((f) => f.data?.startsWith("data:video/") && f.name.normalize().toLowerCase().includes(LOCAL[kind]));
     if (!file) continue;
-    const video = Object.assign(doc.createElement("video"), { preload: "auto", controls: true, playsInline: true, src: file.data! });
+    const video = Object.assign(doc.createElement("video"), { preload: "auto", playsInline: true, loop: false, controls: true, className: "play-video", src: file.data! });
     video.load();
     videos[kind] = video;
   }
@@ -46,27 +46,27 @@ export function createRecommended(win: Window, focusGame: () => void, data: Game
   const isWeb = (url: string) => /^https?:\/\//i.test(url);
 
   return (kind: string, value: string) => {
-    if (kind === "rickroll" && value === RICKROLL_URL && videos.rickroll) {
-      if (shown?.key === value) return;
-      show(value, videos.rickroll, link(value));
-      start(videos.rickroll);
-    } else if (kind === "rickroll" && isWeb(value)) {
-      const id = value.match(/^https?:\/\/(?:(?:www\.|m\.)?youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/)?.[1];
-      if (!id) return show(value, link(value));
-      const video = node("iframe", { title: "動画", src: `https://www.youtube.com/embed/${id}?autoplay=1`, allow: "autoplay; fullscreen; encrypted-media", referrerPolicy: "strict-origin-when-cross-origin" });
-      show(value, video, link(value));
-    } else if (kind === "trial") {
-      if (shown?.key === kind) return;
-      // Xの埋め込みは自動再生できないので、取り込んだ動画がなければ再生ボタンを押して見る
-      const video = videos.trial ?? node("iframe", { title: "動画", src: `https://platform.twitter.com/embed/Tweet.html?id=${TRIAL_POST.split("/").pop()}&theme=dark`, allow: "autoplay; fullscreen; encrypted-media" });
-      const sites = node("ul", { className: "play-links" });
-      sites.append(...Object.values(TRIAL_SITES).map(([name, url]) => {
+    if (kind === "rickroll" || kind === "trial") {
+      // 再生するのは取り込んだ動画だけ(埋め込みは使わない)。URLは動画に重ねて並べる
+      const key = kind === "trial" ? kind : value;
+      if (shown?.key === key) return;
+      const links: [string, string][] = kind === "trial"
+        ? [["元の投稿", TRIAL_POST], ...Object.values(TRIAL_SITES)]
+        : isWeb(value) ? [["リンク", value]] : [];
+      const list = node("ul", { className: "play-links" });
+      list.append(...links.map(([name, url]) => {
         const item = node("li", { textContent: `${name}: ` });
         item.append(link(url));
         return item;
       }));
-      show(kind, node("p", { textContent: "これは「試練」だ" }), video, link(TRIAL_POST), sites);
-      if (videos.trial) start(videos.trial);
+      // URLを指定したリックロールは、別の動画なのでリンクだけ出す
+      const video = kind === "trial" ? videos.trial : value === RICKROLL_URL ? videos.rickroll : undefined;
+      const missing = node("p", { textContent: `動画フォルダの${kind === "trial" ? "ディアボロ" : "リックロール"}の動画を、プロジェクトに取り込むと再生できます。` });
+      show(key, video ?? missing, list);
+      if (video) {
+        start(video);
+        doc.documentElement.requestFullscreen().catch(() => {}); // 止められても、ウィンドウいっぱいには表示される
+      }
     } else if (kind === "abe") {
       if (win.performance.now() - opened < 2000) return;
       opened = win.performance.now();
