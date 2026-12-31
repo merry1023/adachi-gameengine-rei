@@ -1,6 +1,6 @@
 import { createLogView } from "./logview";
 import { mediaType, TEMPLATE, uniqueName, type ProjectFile } from "../core/files";
-import { button, dialog, h } from "./dom";
+import { button, confirmDialog, dialog, h } from "./dom";
 import { listenAll } from "./windows";
 
 interface Options {
@@ -88,7 +88,7 @@ export function createContent(o: Options) {
       o.files().forEach((x) => x.parent && ids.has(x.parent) && ids.add(x.id));
     }
     const used = [...ids].map(o.usage).filter((u) => u !== "なし").join("、");
-    if (!(await dialog(`「${f.name}」を削除しますか?`, "削除する",
+    if (!(await confirmDialog(`「${f.name}」を削除しても大丈夫か。`,
       h("p", {}, (f.kind === "folder" ? "中のファイルも削除します。" : "") + (used ? `使用中: ${used}。` : "") + "元に戻せません。")))) return;
     const files = o.files();
     for (let i = files.length - 1; i >= 0; i--) if (ids.has(files[i].id)) files.splice(i, 1);

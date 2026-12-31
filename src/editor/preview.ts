@@ -1,6 +1,6 @@
 // 素材のプレビュー(画像は閲覧と簡単な編集、音声と動画は再生)
 import type { Media, ProjectFile } from "../core/files";
-import { button, dialog, h } from "./dom";
+import { button, confirmDialog, h } from "./dom";
 
 interface Actions {
   overwrite(data: string): void;
@@ -103,7 +103,7 @@ function imageView(file: ProjectFile, actions: Actions) {
     info.textContent = message;
   };
   const overwrite = async () => {
-    if (!(await dialog(`「${file.name}」を上書きしますか?`, "上書きする", h("p", {}, "元の画像には戻せません。")))) return;
+    if (!(await confirmDialog(`「${file.name}」を上書きしても大丈夫か。`, h("p", {}, "元の画像には戻せません。")))) return;
     const data = encode();
     if (!data) return;
     actions.overwrite(data);

@@ -4,7 +4,7 @@ import { saveProject } from "../core/storage";
 import { attachBox } from "./attach";
 import { createCodeView } from "./code";
 import { createMenubar, type MenuItem } from "./menubar";
-import { projectSettings } from "./settings";
+import { updateProjectSettings } from "./settings";
 import { codeStyleSettings } from "./codestyle";
 import { restoreDialog } from "./restore";
 import { openSearch } from "./search";
@@ -20,7 +20,7 @@ import { createSounds, mergeObjects } from "../runtime/shapes";
 import type { AudioInfo } from "../runtime/audio";
 import { allowFolder, chooseFolder, clearFolder, flushBackup, getSource, scheduleBackup, setSource, supported } from "../core/backup";
 import { ELEMENTS, type ElementKind } from "./polyedit";
-import { button, createPopup, dialog, h } from "./dom";
+import { button, confirmDialog, createPopup, dialog, h } from "./dom";
 import { play } from "./play";
 import { createViewport, type Mode } from "./viewport";
 
@@ -305,14 +305,14 @@ export function createEditor(project: Project) {
           next[i] = v;
           patch(o.id, { [key]: next });
         };
-        return h("label", {}, axis, input);
+        return h("label", {}, axis, key === "position" ? h("span", { className: "unit" }, input, "㍍⊃") : input);
       }));
     const lensFields = (c: NonNullable<SceneObject["camera"]>) => {
       const change = (next: Partial<typeof c>) => patch(o.id, { camera: { ...c, ...next } });
       const field = (key: "fov" | "size", label: string, min: number, max: number) => {
         const input = h("input", { type: "number", min: String(min), max: String(max), value: String(c[key]) });
         input.onchange = () => (Number.isFinite(input.valueAsNumber) ? change({ [key]: Math.min(max, Math.max(min, input.valueAsNumber)) }) : render());
-        return h("label", {}, label, input);
+        return h("label", {}, label, key === "size" ? h("span", { className: "unit" }, input, "㍍⊃") : input);
       };
       const mode = h("select", {}, h("option", { value: "" }, "パースペクティブ"), h("option", { value: "ortho" }, "平行投影"));
       mode.value = c.ortho ? "ortho" : "";
@@ -383,7 +383,7 @@ export function createEditor(project: Project) {
   };
   const close = async (id: string, force = false) => {
     if (!force && open.get(id)?.unsaved?.() &&
-      !(await dialog("保存していない編集があります", "破棄して閉じる", h("p", {}, "この画像の編集内容は失われます。")))) return;
+      !(await confirmDialog("保存していない編集を破棄して閉じても大丈夫か。", h("p", {}, "この画像の編集内容は失われます。")))) return;
     open.get(id)?.destroy();
     open.delete(id);
     show(current === id ? undefined : current);
@@ -408,7 +408,7 @@ export function createEditor(project: Project) {
       const name = bp.name.replace(/\.bp$/i, "") + ".js";
       const existing = files.find((f) => f.kind === "js" && f.parent === bp.parent && f.name === name);
       if (existing) {
-        if (!(await dialog(`「${name}」を上書きしますか?`, "上書きする", h("p", {}, "このjsを直接直した内容は失われます。")))) return;
+        if (!(await confirmDialog(`「${name}」を上書きしても大丈夫か。`, h("p", {}, "このjsを直接直した内容は失われます。")))) return;
         if (open.has(existing.id)) await close(existing.id, true); // 開いている古い内容で戻さない
         existing.code = code;
       } else {
@@ -590,7 +590,7 @@ export function createEditor(project: Project) {
     ["ファイル", () => [["ホームへ戻る", () => { location.hash = ""; }]]],
     ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索(Ctrl+P)", search], ["元に戻す", () => travel(past, future)], ["やり直し", () => travel(future, past)],
       ["複製", selected.length && !viewport.editing ? duplicate : undefined], ["削除", selected.length && !viewport.editing ? remove : undefined]]],
-    ["プロジェクト設定", () => [["設定を開く", async () => { if (await projectSettings(project)) { document.querySelector("h1")!.textContent = project.name; backup(); } }]]],
+    ["常識改変", () => [["常識改変を開く", async () => { if (await updateProjectSettings(project)) { document.querySelector("h1")!.textContent = project.name; backup(); } }]]],
     ["UI", () => [["UIエディタ(準備中)"]]],
     ["ウィンドウレイアウト", () => [shown("オブジェクト一覧", nav, "nav"), shown("インスペクタ", inspector, "aside"),
       shown("コンテンツ", content.element, "content"),
