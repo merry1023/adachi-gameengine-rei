@@ -386,6 +386,8 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
       return props.replaceChildren(h("h3", {}, `UI「${uiName(file)}」`),
         field("表示順(大きいほど手前)", numberInput(doc.order, (v) => commit(() => { doc.order = v; }))),
         check("開始時は隠す", doc.startHidden, (v) => commit(() => { doc.startHidden = v; })),
+        check("どんな画面の比率でも自然に配置する", doc.fit, (v) => commit(() => { doc.fit = v; })),
+        h("p", { className: "note" }, "再生中の画面に合わせて、端の部品は端に寄せ、画面いっぱいの部品は伸ばします。"),
         h("h3", {}, "レイヤー"),
         field("名前", textInput(l.name, (v) => commit(() => { l.name = v.trim() || l.name; }))),
         check("表示中はゲームを一時停止", l.pause, (v) => commit(() => { l.pause = v; })),

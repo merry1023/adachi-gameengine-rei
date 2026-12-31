@@ -18,7 +18,7 @@ export interface UiNode {
   action: keyof typeof ACTIONS; target: string;
 }
 export interface Layer { id: string; name: string; pause: boolean; hidden: boolean; nodes: UiNode[] } // nodesは後ろほど手前
-export interface UiDoc { order: number; startHidden: boolean; layers: Layer[] } // layersは後ろほど手前
+export interface UiDoc { order: number; startHidden: boolean; fit: boolean; layers: Layer[] } // layersは後ろほど手前。fitは画面の比率に合わせて広げる
 
 /** {変数名}を値に置き換えた文字 */
 export const fill = (text: string, vars: Record<string, unknown>) =>
@@ -29,7 +29,7 @@ export const inputText = (n: UiNode, vars: Record<string, unknown>) => (n.variab
 export interface Size { width: number; height: number }
 export const uiName = (f: ProjectFile) => f.name.replace(/\.ui$/i, "");
 export const newLayer = (name: string): Layer => ({ id: crypto.randomUUID(), name, pause: false, hidden: false, nodes: [] });
-export const emptyUi = (): UiDoc => ({ order: 0, startHidden: false, layers: [newLayer("レイヤー1")] });
+export const emptyUi = (): UiDoc => ({ order: 0, startHidden: false, fit: false, layers: [newLayer("レイヤー1")] });
 
 export function newNode(type: NodeType, name: string): UiNode {
   const [w, h] = { text: [320, 64], image: [200, 200], button: [240, 72], gauge: [320, 32], rect: [200, 200], circle: [200, 200], input: [320, 56] }[type];
@@ -53,7 +53,7 @@ export function parseUi(code = ""): UiDoc {
     nodes: (Array.isArray(l.nodes) ? l.nodes : []).filter((n: any) => Object.hasOwn(NODE_TYPES, n?.type))
       .map((n: any) => ({ ...newNode(n.type, String(n.name ?? "部品")), ...n })),
   }));
-  return { order: Number(d.order) || 0, startHidden: d.startHidden === true, layers: layers.length ? layers : [newLayer("レイヤー1")] };
+  return { order: Number(d.order) || 0, startHidden: d.startHidden === true, fit: d.fit === true, layers: layers.length ? layers : [newLayer("レイヤー1")] };
 }
 
 export function containerOf(layer: Layer, n: UiNode, screen: Size): Size {
@@ -61,6 +61,21 @@ export function containerOf(layer: Layer, n: UiNode, screen: Size): Size {
   return p ? { width: p.w, height: p.h } : screen;
 }
 export const centerOf = (n: UiNode, c: Size) => ({ x: n.ax * c.width + n.x, y: n.ay * c.height + n.y });
+
+/**
+ * 設計より広い(高い)画面に合わせた部品の位置と大きさ。
+ * 端いっぱいの部品は伸ばし、基準点が中央のままでも端の1/3にある部品は端に寄せる
+ */
+export function fitRect(n: UiNode, design: Size, actual: Size) {
+  const axis = (anchor: number, offset: number, size: number, from: number, to: number) => {
+    const center = anchor * from + offset, extra = to - from;
+    if (size >= from * 0.9) return { start: center - size / 2, size: size + extra };
+    const a = anchor !== 0.5 ? anchor : center < from / 3 ? 0 : center > (from * 2) / 3 ? 1 : 0.5;
+    return { start: center - size / 2 + a * extra, size };
+  };
+  const h = axis(n.ax, n.x, n.w, design.width, actual.width), v = axis(n.ay, n.y, n.h, design.height, actual.height);
+  return { left: h.start, top: v.start, width: h.size, height: v.size };
+}
 
 export function cornersOf(n: UiNode, c: Size) {
   const center = centerOf(n, c), a = (n.rot * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
