@@ -1,4 +1,7 @@
 // キーボードとマウス。「押した瞬間」「離した瞬間」は1フレームの間だけ真になる
+/** 音量・明るさ・メディアのキー。端末側の操作なので奪わない */
+export const isSystemKey = (e: KeyboardEvent) => /^(AudioVolume|Volume|Media|Brightness)/.test(e.code) || /^(AudioVolume|Media|Brightness)/.test(e.key);
+
 /** Ctrl+Shiftを押したまま D→E→V と押したらtrueになる判定を作る */
 export function createDevKey() {
   let step = 0;
@@ -28,7 +31,7 @@ export function createInput(canvas: HTMLCanvasElement) {
   const typing = (e: Event) => e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
   addEventListener("focusin", (e) => { if (typing(e)) [...held].forEach(up); });
   addEventListener("keydown", (e) => {
-    if (typing(e)) return; // 入力欄への文字入力はゲームの操作にしない
+    if (typing(e) || isSystemKey(e)) return; // 入力欄への文字入力はゲームの操作にしない
     down(e.code);
     e.preventDefault();
     devKey(e, () => parent.postMessage({ egm: "drawer" }, "*"));

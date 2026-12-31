@@ -1,6 +1,6 @@
 // UIの描画(エディタと再生で共通)と、ゲーム中のUI操作
 import type { ProjectFile } from "../core/files";
-import { fill, inputText, parseUi, uiName, type Layer, type Size, type UiDoc, type UiNode } from "../core/ui";
+import { fill, fitRect, inputText, parseUi, uiName, type Layer, type Size, type UiDoc, type UiNode } from "../core/ui";
 
 const el = (style: Partial<CSSStyleDeclaration>, tag = "div") => {
   const e = document.createElement(tag);
@@ -80,15 +80,18 @@ function update(box: HTMLElement, n: UiNode, vars: Record<string, unknown>) {
   }
 }
 
-export function renderLayer(layer: Layer, screen: Size, files: ProjectFile[], made?: (n: UiNode, box: HTMLElement) => void, vars = {}) {
+/** designを渡すと、screenの大きさに合わせて部品を配置し直す */
+export function renderLayer(layer: Layer, screen: Size, files: ProjectFile[], made?: (n: UiNode, box: HTMLElement) => void, vars = {}, design?: Size) {
   const root = el({ position: "absolute", left: "0", top: "0", width: `${screen.width}px`, height: `${screen.height}px`, pointerEvents: "none" });
-  const add = (parent: HTMLElement, id: string | undefined, c: Size) => {
+  const add = (parent: HTMLElement, id: string | undefined, c: Size, from = design) => {
     for (const n of layer.nodes.filter((x) => x.parent === id)) {
       const box = renderNode(n, c, files, vars);
+      const fit = from && fitRect(n, from, c);
+      if (fit) Object.assign(box.style, { left: `${fit.left}px`, top: `${fit.top}px`, width: `${fit.width}px`, height: `${fit.height}px` });
       box.style.pointerEvents = n.type === "button" || n.type === "input" ? "auto" : "none";
       made?.(n, box);
       parent.append(box);
-      add(box, n.id, { width: n.w, height: n.h });
+      add(box, n.id, { width: fit?.width ?? n.w, height: fit?.height ?? n.h }, from && { width: n.w, height: n.h });
     }
   };
   add(root, undefined, screen);
@@ -117,6 +120,12 @@ export function createGameUi(data: { files: ProjectFile[]; screen: Size; attache
   const hiddenNodes = new Set<string>();
   const nodes = new Map<string, { n: UiNode; box: HTMLElement }>();
   let dirty = true;
+  /** ウィンドウ全体を、設計の座標で表した大きさ */
+  const full = () => {
+    const scale = Math.min(innerWidth / data.screen.width, innerHeight / data.screen.height) || 1;
+    return { scale, width: innerWidth / scale, height: innerHeight / scale };
+  };
+  let size = "";
 
   const root = el({ position: "fixed", left: "0", top: "0", width: `${data.screen.width}px`, height: `${data.screen.height}px`, transformOrigin: "0 0", pointerEvents: "none", overflow: "hidden" });
   document.body.append(root);
@@ -237,8 +246,9 @@ export function createGameUi(data: { files: ProjectFile[]; screen: Size; attache
     const focused = [...nodes].find(([, x]) => x.box.contains(document.activeElement));
     const caret = focused && (document.activeElement as HTMLInputElement).selectionStart;
     nodes.clear();
-    root.replaceChildren(...visible().flatMap((d) => d.doc.layers.filter((l) => !d.hidden.has(l.id)).map((l) =>
-      renderLayer(l, data.screen, data.files, (n, box) => {
+    const whole = full();
+    root.replaceChildren(...visible().flatMap((d) => d.doc.layers.filter((l) => !d.hidden.has(l.id)).map((l) => {
+      const layerRoot = renderLayer(l, d.doc.fit ? whole : data.screen, data.files, (n, box) => {
         nodes.set(n.id, { n, box });
         if (hiddenNodes.has(n.id)) box.style.display = "none";
         if (n.type === "button") {
@@ -251,7 +261,13 @@ export function createGameUi(data: { files: ProjectFile[]; screen: Size; attache
           if (n.variable) vars[n.variable] = field.value;
           try { fire(inputs, n); } catch (e) { actions.error(`${n.name}: ${e}`); }
         };
-      }, vars))));
+      }, vars, d.doc.fit ? data.screen : undefined);
+      // 広げないUIは、これまでどおり中央の設計の範囲に出す
+      if (!d.doc.fit) Object.assign(layerRoot.style, {
+        left: `${(whole.width - data.screen.width) / 2}px`, top: `${(whole.height - data.screen.height) / 2}px`, overflow: "hidden",
+      });
+      return layerRoot;
+    })));
     const again = focused && nodes.get(focused[0])?.box.querySelector<HTMLInputElement>(":scope > [data-field]");
     if (again) {
       again.focus();
@@ -271,10 +287,15 @@ export function createGameUi(data: { files: ProjectFile[]; screen: Size; attache
     paused: () => visible().some((d) => d.doc.layers.some((l) => l.pause && !d.hidden.has(l.id))),
     /** 毎フレーム呼ぶ */
     frame() {
+      const { scale, width, height } = full();
+      if (size !== `${width}x${height}`) {
+        size = `${width}x${height}`;
+        Object.assign(root.style, { width: `${width}px`, height: `${height}px` });
+        dirty = true;
+      }
       if (dirty) draw();
       else for (const { n, box } of nodes.values()) update(box, n, vars);
-      const scale = Math.min(innerWidth / data.screen.width, innerHeight / data.screen.height);
-      root.style.transform = `translate(${(innerWidth - data.screen.width * scale) / 2}px, ${(innerHeight - data.screen.height * scale) / 2}px) scale(${scale})`;
+      root.style.transform = `scale(${scale})`;
     },
   };
 }

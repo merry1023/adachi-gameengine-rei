@@ -8,6 +8,11 @@ const SIDES = { right: "右", left: "左", top: "上", bottom: "下" };
 type Side = keyof typeof SIDES;
 const KEY = "egm-log-side";
 
+// 全画面で奪うキー。指定しないと全部が対象になり、Chromebookのアプリでは音量キーまで効かなくなるので、
+// 閉じる・切り替えるのに使うものだけにする(音量・明るさ・Fキーは入れない)
+const LOCKED_KEYS = ["Escape", "Tab", "ControlLeft", "ControlRight", "ShiftLeft", "ShiftRight", "AltLeft", "AltRight", "MetaLeft", "MetaRight",
+  ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((c) => `Key${c}`), ..."0123456789".split("").map((c) => `Digit${c}`)];
+
 /** クリックの処理中に呼ぶ(後からだとブラウザに止められる) */
 export function openPlayWindow(screen: { width: number; height: number }) {
   const scale = Math.min(1, (window.screen.availWidth * 0.9) / screen.width, (window.screen.availHeight * 0.85) / screen.height);
@@ -112,8 +117,8 @@ export function play(win: Window, data: GameData, onClose: () => void, onLog: (t
   doc.addEventListener("keydown", (e) => devKey(e, show));
   // 全画面中は、ブラウザの操作で閉じたり切り替わったりしにくくする(Chrome・Edge)
   doc.addEventListener("fullscreenchange", () => {
-    const keyboard = (win.navigator as Navigator & { keyboard?: { lock(): Promise<void>; unlock(): void } }).keyboard;
-    if (doc.fullscreenElement) keyboard?.lock().catch(() => {});
+    const keyboard = (win.navigator as Navigator & { keyboard?: { lock(codes: string[]): Promise<void>; unlock(): void } }).keyboard;
+    if (doc.fullscreenElement) keyboard?.lock(LOCKED_KEYS).catch(() => {});
     else keyboard?.unlock();
   });
 
