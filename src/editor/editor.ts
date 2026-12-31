@@ -312,7 +312,7 @@ export function createEditor(project: Project) {
   };
   let starting = false;
   let stopPlay: (() => void) | undefined;
-  const startPlay = async (fromStart = false, showLog = false) => {
+  const startPlay = async (fromStart = false, showLog = false, fullscreen = false) => {
     if (starting) return;
     stopPlay?.();
     const win = openPlayWindow(project.screen);
@@ -347,7 +347,7 @@ export function createEditor(project: Project) {
       levels: project.levels.map((l) => ({ id: l.id, name: l.name, scripts: l.scripts, ui: l.ui, objects: objectsOf(l) })), audioInfo: info,
       screen: project.screen, ui: first.ui ?? [], globalUi: project.globalUi ?? [],
       levelScripts: first.scripts ?? [], lastOrder: project.lastOrder, globalScripts: project.globalScripts ?? [] }),
-      () => sounds.setPaused(!!current && !detached.has("scene")), (text, error, place) => content.log(text, error, place), showLog);
+      () => sounds.setPaused(!!current && !detached.has("scene")), (text, error, place) => content.log(text, error, place), showLog, fullscreen);
   };
   const toolbar = h("div", { className: "toolbar" });
 
@@ -835,6 +835,7 @@ export function createEditor(project: Project) {
       ["編集中のレベルから再生", () => void startPlay()],
       ["開始レベルから再生(本番と同じ)", () => void startPlay(true)],
       ["ログを開いて再生", () => void startPlay(false, true)],
+      ["全画面で再生", () => void startPlay(false, false, true)],
     ]);
   }, "primary");
   playMenu.ariaLabel = "再生方法を選ぶ";

@@ -16,7 +16,7 @@ export function openPlayWindow(screen: { width: number; height: number }) {
   return win;
 }
 
-export function play(win: Window, data: GameData, onClose: () => void, onLog: (text: string, error: boolean, place?: ErrorPlace) => void, showLog = false) {
+export function play(win: Window, data: GameData, onClose: () => void, onLog: (text: string, error: boolean, place?: ErrorPlace) => void, showLog = false, fullscreen = false) {
   const doc = win.document;
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = "") => {
     const node = doc.createElement(tag);
@@ -161,5 +161,18 @@ export function play(win: Window, data: GameData, onClose: () => void, onLog: (t
   addEventListener("pagehide", close);
   doc.body.append(frame, drawer, menu);
   if (showLog) show();
+  if (fullscreen) {
+    // ブラウザは、そのウィンドウ内の操作がないと全画面を許可しないことがある。その場合はボタンを出す
+    const enter = () => doc.documentElement.requestFullscreen();
+    enter().catch(() => {
+      const gate = button("クリックして全画面で遊ぶ", () => {
+        gate.remove();
+        enter().catch(() => {});
+        frame.focus();
+      });
+      gate.className = "fullscreen-gate";
+      doc.body.append(gate);
+    });
+  }
   return close;
 }
