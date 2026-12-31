@@ -51,6 +51,7 @@ Blockly.common.defineBlocksWithJsonArray([
   { type: "egm_change_shared", message0: "ゲーム変数 %1 を %2 増やす", args0: [value("NAME", "String"), value("VALUE", "Number")], colour: 310, ...statement },
   { type: "egm_get_shared", message0: "ゲーム変数 %1", args0: [value("NAME", "String")], output: null, colour: 310 },
   { type: "egm_log", message0: "ログを出す。 %1", args0: [value("TEXT")], colour: 160, ...statement },
+  { type: "egm_flow_log", message0: "ログ米を流す。 %1", args0: [value("TEXT")], colour: 160, ...statement },
 ]);
 
 const arg = (b: Blockly.Block, name: string, fallback = "0") => gen.valueToCode(b, name, Order.NONE) || fallback;
@@ -86,6 +87,7 @@ gen.forBlock["egm_set_shared"] = (b) => `game.vars[${name(b)}] = ${arg(b, "VALUE
 gen.forBlock["egm_change_shared"] = (b) => `game.vars[${name(b)}] = (Number(game.vars[${name(b)}]) || 0) + (${arg(b, "VALUE")});\n`;
 gen.forBlock["egm_get_shared"] = (b) => [`game.vars[${name(b)}]`, Order.MEMBER];
 gen.forBlock["egm_log"] = (b) => `game.log(${arg(b, "TEXT", "''")});\n`;
+gen.forBlock["egm_flow_log"] = (b) => `game.flowLog(${arg(b, "TEXT", "''")});\n`;
 
 // 待つ・構造体・ベクトル・BGMと効果音
 const BGM = [["一時停止", "pauseBgm"], ["再開", "resumeBgm"], ["最初から再生", "restartBgm"], ["停止", "stopBgm"]];
