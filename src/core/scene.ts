@@ -47,6 +47,7 @@ export interface SceneObject {
   falloff?: boolean; // 音の距離減衰
   group?: string;
   master?: string; // 親オブジェクトのID
+  favorite?: boolean;
   locked?: boolean; // クラフトワーク(固定)
   memo?: string; // 制作メモ(ゲームには表示しない)
   camera?: CameraData;
@@ -89,5 +90,6 @@ export function isSceneObject(o: any): o is SceneObject {
     (o.master === undefined || typeof o.master === "string") &&
     (o.locked === undefined || typeof o.locked === "boolean") &&
     (o.memo === undefined || typeof o.memo === "string") &&
+    (o.favorite === undefined || typeof o.favorite === "boolean") &&
     typeof o.color === "string" && isVec3(o.position) && isVec3(o.rotation) && isVec3(o.scale);
 }

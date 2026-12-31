@@ -1,3 +1,4 @@
+import { showFavorites } from "./favorites";
 import { createCamera, createObject, createText, nextCameraNo, isSceneObject, isShape, SHAPES, type SceneObject, type Shape, type Vec3 } from "../core/scene";
 import { ancestors, canBeMaster, cleanMasters, generation, setMaster, withMaids } from "../core/hierarchy";
 import { faceFields, textFields } from "./fields";
@@ -258,6 +259,29 @@ export function createEditor(project: Project) {
     return h("label", { className: "check" }, box, "クラフトワーク(固定)");
   };
 
+  const favorites = () => {
+    level.objects = objects;
+    showFavorites(
+      project.levels.flatMap((l) => l.objects.filter(isSceneObject).filter((o) => o.favorite).map((o) => ({
+        label: `${l.name} / ${o.name}`,
+        open: () => { show(); if (l !== level) openLevel(l); select([o.id]); },
+      }))),
+      files.filter((f) => f.favorite).map((f) => ({ label: f.name, open: () => (f.kind === "folder" ? report("フォルダはコンテンツで開いてください") : openFile(f)) })),
+    );
+  };
+
+  /** 色の欄と、登録した色。右クリックで登録を消す */
+  const palette = (color: HTMLInputElement, o: SceneObject) => {
+    const set = (next: string[]) => { project.palette = next; save(); render(); };
+    return h("div", { className: "palette" }, ...(project.palette ?? []).map((c) => {
+      const b = button("", () => patch(o.id, { color: c, ...(o.geometry?.c && { geometry: { v: o.geometry.v, f: o.geometry.f } }) }));
+      b.style.background = b.ariaLabel = c;
+      b.title = `${c}(右クリックで削除)`;
+      b.oncontextmenu = (e) => { e.preventDefault(); set(project.palette!.filter((x) => x !== c)); };
+      return b;
+    }), button("＋色を登録", () => set([...new Set([...(project.palette ?? []), color.value])])));
+  };
+
   const toggleMute = () => {
     const muted = !chosen().filter((o) => o.type === "sound").every((o) => o.muted);
     commit(objects.map((o) => (selected.includes(o.id) && o.type === "sound" ? { ...o, muted } : o)));
@@ -312,6 +336,8 @@ export function createEditor(project: Project) {
     if (audio.length) items.push([audio.every((o) => o.muted) ? "ミュート解除" : "ミュート", toggleMute]);
     if (audio.length) items.push([`${allFalloff() ? "☑" : "☐"} 距離減衰`, toggleFalloff]);
     const hidden = list.every((o) => concealed.has(o.id));
+    const liked = list.every((o) => o.favorite);
+    items.push([liked ? "お気に入りから外す" : "お気に入りに追加", () => commit(objects.map((o) => (selected.includes(o.id) ? { ...o, favorite: !liked || undefined } : o)))]);
     items.push([hidden ? "表示する" : "一時的に非表示", () => conceal(list.map((o) => o.id), !hidden)]);
     if (list.length === 1) items.push(["設定をコピー", copySettings]);
     items.push(["設定を貼り付け", copied ? pasteSettings : undefined]);
@@ -361,14 +387,14 @@ export function createEditor(project: Project) {
   };
   let starting = false;
   let stopPlay: (() => void) | undefined;
-  const startPlay = async (fromStart = false, showLog = false, fullscreen = false) => {
+  const startPlay = async (fromStart = false, showLog = false, fullscreen = false, size = project.screen) => {
     if (starting) return;
     stopPlay?.();
-    const win = openPlayWindow(project.screen);
+    const win = openPlayWindow(size);
     if (!win) {
       const note = h("p", {}, "ブラウザのアドレスバーで、このサイトのポップアップを「常に許可」にしてください。");
       // ボタンを押した直後なら、ウィンドウを開ける
-      if (await dialog("許可を頼むこのとおりだorz", "許可して再生", note)) void startPlay(fromStart, showLog, fullscreen);
+      if (await dialog("許可を頼むこのとおりだorz", "許可して再生", note)) void startPlay(fromStart, showLog, fullscreen, size);
       return;
     }
     starting = true;
@@ -575,7 +601,7 @@ export function createEditor(project: Project) {
         : o.type === "sound" ? [vector("position", "位置"), h("label", { className: "check" }, muted, "ミュート"),
         h("label", { className: "check" }, h("input", { type: "checkbox", checked: !!o.falloff, onchange: toggleFalloff }), "距離減衰")]
         : o.type === "text" ? [...textFields(o, (change) => patch(o.id, change), render), vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率")]
-        : [vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率"), h("label", {}, "色", color),
+        : [vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率"), h("label", {}, "色", color), palette(color, o),
           ...(isShape(o.type) ? [faceFields(o, files, (change) => patch(o.id, change))] : [])]),
       attachBox("スクリプト", o.scripts ?? [], files, (scripts) => patch(o.id, { scripts })),
       memoField("制作メモ", o.memo, (memo) => patch(o.id, { memo })),
@@ -925,7 +951,7 @@ export function createEditor(project: Project) {
   };
   const menus: Parameters<typeof createMenubar>[0] = [
     ["ファイル", () => [["ホームへ戻る", () => { location.hash = ""; }]]],
-    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索・コマンド(Ctrl+P)", search], ["アセットの確認(未使用・参照切れ)", inspectAssets], ["非表示をすべて解除", concealed.size ? revealAll : undefined], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["キング・クリムゾン", () => travel(past, future)], ["MANDAM", () => travel(future, past)],
+    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索・コマンド(Ctrl+P)", search], ["アセットの確認(未使用・参照切れ)", inspectAssets], ["お気に入り", favorites], ["非表示をすべて解除", concealed.size ? revealAll : undefined], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["キング・クリムゾン", () => travel(past, future)], ["MANDAM", () => travel(future, past)],
       ["複製", selected.length && !viewport.editing ? duplicate : undefined], ["削除", selected.length && !viewport.editing ? remove : undefined]]],
     ["常識改変", () => [["常識改変を開く", async () => { if (await updateProjectSettings(project)) { document.querySelector("h1")!.textContent = project.name; backup(); } }]]],
     ["UI", () => [["新しいUIファイル", () => { content.element.hidden = false; element.classList.remove("no-content"); content.createUi(); }]]],
@@ -947,6 +973,8 @@ export function createEditor(project: Project) {
     ["開始レベルから再生(本番と同じ)", () => void startPlay(true)],
     ["ログを開いて再生", () => void startPlay(false, true)],
     ["全画面で再生", () => void startPlay(false, false, true)],
+    ...([["スマホ縦", 390, 844], ["スマホ横", 844, 390], ["タブレット", 1024, 768], ["PC", 1920, 1080]] as const).map(([label, width, height]): [string, () => void] =>
+      [`${label}の画面で再生(${width}×${height})`, () => void startPlay(false, false, false, { width, height })]),
   ];
   const playMenu = button("▾", () => {
     const r = playMenu.getBoundingClientRect();

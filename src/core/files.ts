@@ -6,6 +6,7 @@ export interface ProjectFile {
   data?: string; // インポートしたファイル(data URL)
   blob?: string; // 保存先のID(storage.tsが使う)
   parent?: string;
+  favorite?: boolean;
   code?: string; // jsはソース、bpはブロックの内容、structは項目の一覧(JSON)
 }
 
