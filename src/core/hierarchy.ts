@@ -32,13 +32,8 @@ export function cleanMasters(objects: SceneObject[]) {
 export const withMaids = (objects: SceneObject[], ids: string[]) =>
   objects.filter((o) => ids.includes(o.id) || ancestors(objects, o.id).some((a) => ids.includes(a.id))).map((o) => o.id);
 
-const DIGITS = ["", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
-/** 0から順に 長女・次女・三女… */
-export function daughter(index: number) {
-  if (index < 2) return ["長女", "次女"][index];
-  const n = index + 1;
-  return `${n < 10 ? DIGITS[n] : `${n < 20 ? "" : DIGITS[Math.floor(n / 10)] ?? Math.floor(n / 10)}十${DIGITS[n % 10]}`}女`;
-}
+/** 何世代目か。一番上のmasterがgen1、その子がgen2 */
+export const generation = (objects: SceneObject[], id: string) => ancestors(objects, id).length + 1;
 
 const local = (o: SceneObject) => new THREE.Matrix4().compose(new THREE.Vector3(...o.position),
   new THREE.Quaternion().setFromEuler(new THREE.Euler(...(o.rotation.map(THREE.MathUtils.degToRad) as Vec3))), new THREE.Vector3(...o.scale));
