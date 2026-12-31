@@ -18,6 +18,7 @@ export function play(data: GameData, screen: { width: number; height: number }, 
     if (e.source !== frame.contentWindow) return;
     const { egm, text } = e.data ?? {};
     if (egm === "ready") { frame.contentWindow!.postMessage({ egmData: data }, "*"); frame.focus(); }
+    else if (egm === "restart") frame.srcdoc = `${frame.srcdoc}`; // 読み直すと最初から
     else if (egm === "log" || egm === "error") {
       log.append(h("li", { className: egm === "error" ? "danger" : "" }, String(text)));
       if (log.children.length > 200) log.firstChild!.remove();

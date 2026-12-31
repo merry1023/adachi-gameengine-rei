@@ -2,7 +2,7 @@ import { createObject } from "./scene";
 
 import type { ProjectFile } from "./files";
 
-export interface Level { id: string; name: string; objects: unknown[]; scripts?: string[] }
+export interface Level { id: string; name: string; objects: unknown[]; scripts?: string[]; ui?: string[] }
 
 export interface Project {
   formatVersion: 1;
@@ -14,6 +14,7 @@ export interface Project {
   levels: Level[];
   files?: ProjectFile[];
   globalScripts?: string[];
+  globalUi?: string[];
   updatedAt: number;
 }
 

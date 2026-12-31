@@ -7,6 +7,8 @@ import { applyObject, buildGeometry, createMesh, disposeMesh, faceNormal } from 
 import { FILE_DRAG } from "./content";
 import { dialog, h } from "./dom";
 import { createModal } from "./modal";
+import { parseUi, type Size } from "../core/ui";
+import { renderLayer } from "../runtime/ui";
 import { listenAll } from "./windows";
 import { createPolyEdit, ELEMENTS, type ElementKind } from "./polyedit";
 
@@ -48,7 +50,8 @@ export function createViewport(events: Events) {
   scene.background = new THREE.Color(0x2b313c);
   const sun = new THREE.DirectionalLight(0xffffff, 2);
   sun.position.set(3, 6, 4);
-  scene.add(new THREE.GridHelper(20, 20, 0x8892a6, 0x485164), new THREE.AxesHelper(2),
+  const grid = new THREE.GridHelper(20, 20, 0x8892a6, 0x485164), axes = new THREE.AxesHelper(2);
+  scene.add(grid, axes,
     new THREE.HemisphereLight(0xffffff, 0x333844, 1.5), sun);
 
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
@@ -484,6 +487,56 @@ export function createViewport(events: Events) {
     camera.updateProjectionMatrix();
   };
 
+  // UIの重ね表示と、ゲームと同じカメラでの確認
+  const overlay = h("div", { className: "ui-overlay", hidden: true });
+  const frameBox = h("div", { className: "ui-overlay-frame" });
+  overlay.append(frameBox);
+  wrap.append(overlay);
+  const gameCamera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+  gameCamera.position.set(0, 5, 8);
+  gameCamera.lookAt(0, 0, 0);
+  let screenSize: Size = { width: 16, height: 9 }, gameView = false;
+  const fitted = () => {
+    const w = wrap.clientWidth, ht = wrap.clientHeight;
+    const scale = Math.min(w / screenSize.width, ht / screenSize.height);
+    const width = screenSize.width * scale, height = screenSize.height * scale;
+    return { x: (w - width) / 2, y: (ht - height) / 2, width, height, scale };
+  };
+  function setOverlay(file: ProjectFile | undefined, all: ProjectFile[], screen: Size, game: boolean) {
+    screenSize = screen;
+    gameView = game;
+    overlay.hidden = !file && !game;
+    overlay.classList.toggle("game", game); // ゲームカメラ中は確認専用
+    Object.assign(frameBox.style, { width: `${screen.width}px`, height: `${screen.height}px` });
+    let layers: HTMLElement[] = [];
+    try { if (file) layers = parseUi(file.code).layers.filter((l) => !l.hidden).map((l) => renderLayer(l, screen, all)); } catch { /* 読めないUIは出さない */ }
+    layers.forEach((l) => l.querySelectorAll("button").forEach((b) => { b.style.pointerEvents = "none"; b.tabIndex = -1; }));
+    frameBox.replaceChildren(...layers);
+  }
+  function draw() {
+    if (!overlay.hidden) {
+      const r = fitted();
+      Object.assign(frameBox.style, { left: `${r.x}px`, top: `${r.y}px`, transform: `scale(${r.scale})` });
+    }
+    if (!gameView) return renderer.render(scene, camera);
+    const r = fitted();
+    const icons = objects.flatMap((o) => (o.type === "sound" ? meshes.get(o.id) ?? [] : []));
+    const helpers = [grid, axes, gizmo.getHelper(), poly.overlay, ...icons];
+    const shown = helpers.map((x) => x.visible);
+    helpers.forEach((x) => (x.visible = false));
+    gameCamera.aspect = screenSize.width / screenSize.height;
+    gameCamera.updateProjectionMatrix();
+    renderer.setScissorTest(false);
+    renderer.clear();
+    renderer.setViewport(r.x, wrap.clientHeight - r.y - r.height, r.width, r.height);
+    renderer.setScissor(r.x, wrap.clientHeight - r.y - r.height, r.width, r.height);
+    renderer.setScissorTest(true);
+    renderer.render(scene, gameCamera);
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, wrap.clientWidth, wrap.clientHeight);
+    helpers.forEach((x, i) => (x.visible = shown[i]));
+  }
+
   const clock = new THREE.Timer();
   const loop = (time: number) => {
     frame = frameWindow.requestAnimationFrame(loop);
@@ -499,7 +552,7 @@ export function createViewport(events: Events) {
     camera.lookAt(target_);
     camera.updateMatrix();
     events.onFrame(camera, (id) => meshes.get(id));
-    renderer.render(scene, camera);
+    draw();
   };
   /** ウィンドウを移したあとに呼ぶ */
   const restart = () => {
@@ -513,6 +566,7 @@ export function createViewport(events: Events) {
     element: wrap,
     setMode: (mode: Mode) => gizmo.setMode(mode),
     openKeySettings: settings,
+    setOverlay,
     startEdit,
     stopEdit,
     restart,

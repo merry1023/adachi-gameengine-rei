@@ -118,3 +118,20 @@ h3 { font-size:14px; margin:16px 0 4px; }
 .details img { max-width:200px; max-height:200px; border-radius:6px; }
 .details dl { display:grid; grid-template-columns:auto 1fr; gap:2px 12px; margin:0; } .details dd { margin:0; }
 .details .lyrics { white-space:pre-wrap; text-align:center; margin:0; }
+.stage.ui-stage { cursor:default; outline:none; }
+.ui-canvas { position:absolute; transform-origin:0 0; overflow:hidden; background:#475569; pointer-events:none; }
+.ui-canvas * { pointer-events:none !important; }
+.ui-marks { position:absolute; inset:0; pointer-events:none; }
+.ui-outline { position:absolute; transform-origin:0 0; border:2px solid #ffd966; }
+.ui-handle { position:absolute; width:14px; height:14px; margin:-7px; background:#ffd966; border:2px solid #000; cursor:nwse-resize; pointer-events:auto; }
+.ui-list ul { margin:0; padding-left:12px; } .ui-list li { list-style:none; } .ui-list ul button { width:100%; text-align:left; border-color:transparent; }
+.ui-list .ui-layer { width:100%; text-align:left; font-weight:700; margin-top:6px; }
+.ui-props .pair { display:grid; grid-template-columns:1fr 1fr; gap:4px; } .ui-props input, .ui-props textarea { max-width:100%; box-sizing:border-box; }
+.ui-props .check input { width:auto; }
+.ui-overlay { position:absolute; inset:0; overflow:hidden; pointer-events:none; }
+.ui-overlay[hidden] { display:none; }
+.ui-overlay.game { pointer-events:auto; }
+.ui-overlay-frame { position:absolute; transform-origin:0 0; outline:2px dashed #ffd966; }
+.ui-props, .ui-props * { min-width:0; box-sizing:border-box; }
+.ui-props input:not([type=checkbox], [type=color]), .ui-props select, .ui-props textarea { width:100%; }
+.ui-props .pair { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }

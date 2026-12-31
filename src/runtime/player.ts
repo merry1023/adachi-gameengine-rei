@@ -5,6 +5,7 @@ import type { SceneObject } from "../core/scene";
 import { applyObject, createMesh, createSounds } from "./shapes";
 import { createGameAudio, type AudioInfo } from "./audio";
 import { createStruct } from "../core/struct";
+import { createGameUi } from "./ui";
 
 export interface GameData {
   objects: SceneObject[];
@@ -12,6 +13,8 @@ export interface GameData {
   levelScripts: string[];
   globalScripts: string[];
   audioInfo?: Record<string, AudioInfo>;
+  screen: { width: number; height: number };
+  ui: string[]; // 開始時に表示するUIファイル
 }
 
 interface Script { start?: Function; update?: Function }
@@ -54,6 +57,9 @@ async function run(data: GameData) {
   const sounds = createSounds();
   sounds.sync(data.objects, data.files);
   const byId = new Map(data.objects.map((o, i) => [o.id, meshes[i]]));
+  const vars: Record<string, unknown> = {};
+  const ui = createGameUi({ files: data.files, screen: data.screen, attached: data.ui }, vars,
+    { restart: () => send("restart"), error: (text) => send("error", text) });
   let elapsed = 0;
   let timers: { at: number; resolve(): void }[] = [];
   const game = {
@@ -64,7 +70,8 @@ async function run(data: GameData) {
     input: { isDown: (code: string) => held.has(code) },
     find: (name: string) => scene.getObjectByName(name),
     log: (...args: unknown[]) => send("log", args.map(String).join(" ")),
-    vars: {} as Record<string, unknown>,
+    vars,
+    ui: ui.api,
   };
 
   const instances: Instance[] = [];
@@ -104,11 +111,18 @@ async function run(data: GameData) {
   renderer.setAnimationLoop((time) => {
     const dt = last === undefined ? 0 : Math.min((time - last) / 1000, 0.1);
     last = time;
+    if (ui.paused()) { // 一時停止中は時間もスクリプトも進めない
+      ui.frame();
+      sounds.update(camera, (id) => byId.get(id));
+      renderer.render(scene, camera);
+      return;
+    }
     elapsed += dt;
     const due = timers.filter((t) => t.at <= elapsed);
     timers = timers.filter((t) => t.at > elapsed);
     due.forEach((t) => t.resolve());
     instances.forEach((s) => call(s, "update", dt));
+    ui.frame();
     sounds.update(camera, (id) => byId.get(id));
     renderer.render(scene, camera);
   });

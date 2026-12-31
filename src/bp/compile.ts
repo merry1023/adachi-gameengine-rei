@@ -29,10 +29,11 @@ function guard() {
 export function generate(workspace: Blockly.Workspace) {
   gen.init(workspace);
   waiting = workspace.getAllBlocks(false).some((b) => b.type === "egm_wait" && b.isEnabled());
-  const starts: string[] = [], updates: string[] = [];
+  const starts: string[] = [], updates: string[] = [], clicks: [string, string][] = [];
   for (const block of workspace.getTopBlocks(true)) {
     if (!block.isEnabled()) continue;
     if (block.type === "egm_start") starts.push(gen.statementToCode(block, "DO"));
+    else if (block.type === "egm_ui_click") clicks.push([JSON.stringify(block.getFieldValue("REF")), gen.statementToCode(block, "DO")]);
     else if (block.type === "egm_update") updates.push(gen.statementToCode(block, "DO"));
     else if (block.type.startsWith("procedures_def")) gen.blockToCode(block); // 関数の定義
   }
@@ -51,7 +52,7 @@ export function generate(workspace: Blockly.Workspace) {
   return HEADER + gen.finish(`${initial}${flags}
 function start(o, g) {
   ${enter} dt = 0; loops = 0;
-${startBody}}
+${clicks.map(([ref, body]) => `  if (${ref}) g.ui.onClick(${ref}, ${waiting ? "async " : ""}() => {\n    loops = 0;\n${body}  });\n`).join("")}${startBody}}
 
 function update(o, g, t) {
   ${enter} dt = t; loops = 0;
