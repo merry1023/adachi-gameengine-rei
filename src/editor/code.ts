@@ -27,10 +27,17 @@ export function createCodeView(text: string, onInput: (text: string) => void, on
     })],
   });
   const unwatch = watchCode(view);
+  // 保存前にタブを閉じようとしたら、保存を始めて確認を出す
+  const leaving = (e: BeforeUnloadEvent) => {
+    if (pending === undefined) return;
+    flush();
+    e.preventDefault();
+  };
+  addEventListener("beforeunload", leaving);
   const reveal = ({ line }: { line?: number }) => {
     if (!line) return;
     const at = view.state.doc.line(Math.min(line, view.state.doc.lines));
     view.dispatch({ selection: { anchor: at.from, head: at.to }, effects: EditorView.scrollIntoView(at.from, { y: "center" }) });
   };
-  return { element, reveal, focus: () => view.focus(), destroy() { flush(); unwatch(); view.destroy(); element.remove(); } };
+  return { element, reveal, focus: () => view.focus(), destroy() { removeEventListener("beforeunload", leaving); flush(); unwatch(); view.destroy(); element.remove(); } };
 }

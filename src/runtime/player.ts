@@ -201,7 +201,12 @@ async function run(data: GameData) {
       /** ブラウザはキーやクリックの直後しか許可しない。成否を返す */
       fullscreen: () => document.documentElement.requestFullscreen().then(() => true, () => false),
     },
-    find: (name: string) => scene.getObjectByName(name),
+    // 3Dモデル内の部品は対象にしない
+    find(name: string) {
+      let hit: THREE.Object3D | undefined;
+      scene.traverse((o) => { if (!hit && o.userData.isObject && o.name === name) hit = o; });
+      return hit;
+    },
     /** レベルの切り替えは、次のフレームの最初に行う。ゲーム変数とBGMは引き継ぐ */
     loadLevel(name: string) {
       const found = levels.find((l) => l.name === name);
