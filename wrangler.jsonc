@@ -1,5 +1,5 @@
 {
-  "name": "easygame-maker",
+  "name": "adachi-gameengine-rei",
   "compatibility_date": "2026-12-01",
   "build": { "command": "npm run build" },
   "assets": { "directory": "./dist" }

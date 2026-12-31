@@ -93,7 +93,8 @@
 
 ## 名称
 - サービス名は「🐾STAND Engine-零」、リポジトリ名は `adachi-gameengine-rei`
-- IndexedDB名(`easygame-maker`)と `wrangler.jsonc` の `name` は、保存済みのプロジェクトが読めなくならないように変えない
+- IndexedDB名は、保存済みのプロジェクトが読めなくならないように `easygame-maker` のまま変えない
+- `wrangler.jsonc` の `name` はCloudflare側のWorker名に合わせる
 
 ## 便利機能
 - ✅ Ctrl+P: ファイル・オブジェクト(種類でも絞り込み)・コマンドの検索
