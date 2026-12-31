@@ -27,7 +27,7 @@ import { play } from "./play";
 import { createViewport, type Mode } from "./viewport";
 
 export function createEditor(project: Project) {
-  const level = project.levels.find((l) => l.id === project.startLevelId)!;
+  let level = project.levels.find((l) => l.id === project.startLevelId)!;
   let objects = cleanMasters(level.objects.filter(isSceneObject));
   let selected: string[] = [];
   const past: string[] = [], future: string[] = [];
@@ -271,8 +271,9 @@ export function createEditor(project: Project) {
   adder.onchange = () => { if (adder.value === "camera") addCamera(); else if (adder.value === "text") addText(); else add(adder.value as Shape); adder.value = ""; };
 
   /** 付けてあるbpをjsに変換する。失敗した場合は、再生画面のログにエラーを出す */
+  const everything = () => project.levels.flatMap((l) => (l === level ? objects : l.objects.filter(isSceneObject)));
   const compiled = async (list: ProjectFile[]) => {
-    const attached = new Set([...(project.globalScripts ?? []), ...(level.scripts ?? []), ...objects.flatMap((o) => o.scripts ?? [])]);
+    const attached = new Set([...(project.globalScripts ?? []), ...project.levels.flatMap((l) => l.scripts ?? []), ...everything().flatMap((o) => o.scripts ?? [])]);
     const needed = list.some((f) => f.kind === "bp" && attached.has(f.id));
     const compile = needed ? (await import("../bp/compile")).compile : undefined;
     return list.flatMap((f): ProjectFile[] => {
@@ -286,12 +287,12 @@ export function createEditor(project: Project) {
   const startPlay = async () => {
     if (starting) return;
     starting = true;
-    const used = new Set(objects.flatMap((o) => [o.asset, ...Object.values(o.faces ?? {})]));
+    const used = new Set(everything().flatMap((o) => [o.asset, ...Object.values(o.faces ?? {})]));
     const folders = new Set(files.filter((f) => used.has(f.id) && mediaType(f) === "model").map((f) => f.parent));
     let list: ProjectFile[];
     const info: Record<string, AudioInfo> = {};
     // スクリプトがあれば、どの音・画像・動画も使えるように入れておく
-    const scripted = !!(project.globalScripts?.length || level.scripts?.length || objects.some((o) => o.scripts?.length));
+    const scripted = !!(project.globalScripts?.length || project.levels.some((l) => l.scripts?.length) || everything().some((o) => o.scripts?.length));
     try {
       list = await compiled(files.filter((f) => f.kind === "js" || f.kind === "bp" || f.kind === "struct" || used.has(f.id) ||
         (scripted && ["audio", "image", "video"].includes(mediaType(f) ?? "")) || (f.kind === "asset" && folders.has(f.parent))));
@@ -306,11 +307,75 @@ export function createEditor(project: Project) {
       starting = false;
     }
     sounds.setPaused(true);
-    play(structuredClone({ objects, files: list, audioInfo: info,
+    play(structuredClone({ objects, files: list, levelId: level.id,
+      levels: project.levels.map((l) => ({ id: l.id, name: l.name, scripts: l.scripts, objects: l === level ? objects : cleanMasters(l.objects.filter(isSceneObject)) })), audioInfo: info,
       levelScripts: level.scripts ?? [], lastOrder: project.lastOrder, globalScripts: project.globalScripts ?? [] }), project.screen,
       () => sounds.setPaused(!!current && !detached.has("scene")), (text, error, place) => content.log(text, error, place));
   };
   const toolbar = h("div", { className: "toolbar" });
+
+  // レベル欄(追加・名前・順番・削除)。順番は「次のレベル」の順
+  const levelSelect = h("select", { ariaLabel: "レベル" });
+  const openLevel = (next: typeof level) => {
+    if (viewport.editing) viewport.stopEdit();
+    level = next;
+    objects = cleanMasters(level.objects.filter(isSceneObject));
+    selected = [];
+    past.length = future.length = 0; // 元に戻すはレベルごと
+    render();
+  };
+  levelSelect.onchange = () => openLevel(project.levels.find((l) => l.id === levelSelect.value)!);
+  const askName = async (title: string, value: string) => {
+    const input = h("input", { required: true, maxLength: 40, value });
+    if (!(await dialog(title, "決定", h("label", {}, "レベル名", input)))) return;
+    const name = input.value.trim();
+    if (!name) return;
+    if (project.levels.some((l) => l !== level && l.name === name) || (title === "レベルを追加" && level.name === name)) {
+      report("同じ名前のレベルがあります");
+      return;
+    }
+    return name;
+  };
+  const addLevel = async () => {
+    let n = project.levels.length + 1;
+    while (project.levels.some((l) => l.name === `レベル${n}`)) n++;
+    const name = await askName("レベルを追加", `レベル${n}`);
+    if (!name) return;
+    const added = { id: crypto.randomUUID(), name, objects: [] };
+    project.levels.push(added);
+    openLevel(added);
+    save();
+  };
+  const renameLevel = async () => {
+    const name = await askName("レベル名を変更", level.name);
+    if (!name) return;
+    level.name = name;
+    save();
+    render();
+  };
+  const moveLevel = (step: number) => {
+    const from = project.levels.indexOf(level), to = from + step;
+    if (to < 0 || to >= project.levels.length) return;
+    project.levels.splice(to, 0, ...project.levels.splice(from, 1));
+    save();
+    render();
+  };
+  const removeLevel = async () => {
+    if (project.levels.length < 2) return report("最後のレベルは削除できません");
+    const target = level;
+    if (!(await confirmDialog(`レベル「${target.name}」を削除しても大丈夫か。`))) return;
+    project.levels.splice(project.levels.indexOf(target), 1);
+    if (project.startLevelId === target.id) project.startLevelId = project.levels[0].id;
+    openLevel(project.levels[0]);
+    save();
+  };
+  const levelBar = h("div", { className: "toolbar" }, levelSelect, button("追加", () => void addLevel()), button("名前", () => void renameLevel()),
+    button("↑", () => moveLevel(-1)), button("↓", () => moveLevel(1)), button("削除", () => void removeLevel()));
+  const renderLevels = () => {
+    levelSelect.replaceChildren(...project.levels.map((l) => h("option", { value: l.id }, l.name)));
+    levelSelect.value = level.id;
+  };
+
   function renderToolbar() {
     const edit = viewport.editing ? [
       ...(Object.entries(ELEMENTS) as [ElementKind, string][]).map(([k, label]) => {
@@ -424,6 +489,7 @@ export function createEditor(project: Project) {
   }
 
   function render() {
+    renderLevels();
     selected = selected.filter((id) => objects.some((o) => o.id === id));
     viewport.sync(objects, selected, files);
     sounds.sync(objects, files);
@@ -602,7 +668,7 @@ export function createEditor(project: Project) {
     e.preventDefault();
   }, { signal: abort.signal });
 
-  const nav = h("nav", {}, adder, list);
+  const nav = h("nav", {}, levelBar, adder, list);
   const shown = (label: string, el: HTMLElement, key: PanelKey): [string, (() => void)?] =>
     [`${el.hidden ? "　" : "✓"} ${label}`, detached.has(key) ? undefined : () => { el.hidden = !el.hidden; element.classList.toggle(`no-${key}`, el.hidden); }];
   // パネルを別ウィンドウに分ける

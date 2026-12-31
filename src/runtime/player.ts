@@ -14,13 +14,15 @@ export interface GameData {
   objects: SceneObject[];
   files: ProjectFile[];
   levelScripts: string[];
+  levels?: { id: string; name: string; objects: SceneObject[]; scripts?: string[] }[];
+  levelId?: string;
   lastOrder?: number;
   globalScripts: string[];
   audioInfo?: Record<string, AudioInfo>;
 }
 
 interface Script { start?: Function; update?: Function; block?: () => string }
-interface Instance extends Script { id: string; name: string; obj: THREE.Mesh | null }
+interface Instance extends Script { api?: object; id: string; name: string; obj: THREE.Mesh | null }
 export interface ErrorPlace { file: string; line?: number; block?: string }
 
 const send = (type: string, text = "", place?: ErrorPlace) => parent.postMessage({ egm: type, text, place }, "*");
@@ -117,8 +119,8 @@ async function run(data: GameData) {
   // 再生中の生成と削除。増えすぎて固まらないように上限を付ける
   const LIMIT = data.lastOrder ?? 20001; // 打ち止め
   let born: (typeof meshes)[number][] = []; // 次のフレームでスクリプトを始める
-  const add = (o: SceneObject, parent: THREE.Object3D) => {
-    if (data.objects.length >= LIMIT) throw new Error(`打ち止め(ラストオーダー): オブジェクトは${LIMIT}個までです`);
+  const add = (o: SceneObject, parent: THREE.Object3D, placed = false) => {
+    if (!placed && data.objects.length >= LIMIT) throw new Error(`打ち止め(ラストオーダー): オブジェクトは${LIMIT}個までです`);
     const mesh = createMesh() as (typeof meshes)[number];
     applyObject(mesh, o, data.files);
     mesh.name = o.name;
@@ -167,6 +169,9 @@ async function run(data: GameData) {
     if (o.type === "sound") sounds.sync(data.objects, data.files);
   };
   let elapsed = 0;
+  const levels = structuredClone(data.levels ?? []); // 読み込み直せるように、最初の状態を残す
+  let levelId = data.levelId;
+  let next: (typeof levels)[number] | undefined;
   let timers: { at: number; resolve(): void }[] = [];
   const game = {
     /** ゲーム内の時間で待つ。0秒なら次のフレームまで */
@@ -183,6 +188,18 @@ async function run(data: GameData) {
       fullscreen: () => document.documentElement.requestFullscreen().then(() => true, () => false),
     },
     find: (name: string) => scene.getObjectByName(name),
+    /** レベルの切り替えは、次のフレームの最初に行う。ゲーム変数とBGMは引き継ぐ */
+    loadLevel(name: string) {
+      const found = levels.find((l) => l.name === name);
+      if (!found) throw new Error(`レベル「${name}」がありません`);
+      next = found;
+    },
+    reloadLevel() { next = levels.find((l) => l.id === levelId); },
+    nextLevel() {
+      const found = levels[levels.findIndex((l) => l.id === levelId) + 1];
+      if (!found) throw new Error("次のレベルがありません");
+      next = found;
+    },
     /** 複製する。付いているスクリプトも次のフレームから動く */
     clone(obj: THREE.Object3D) {
       sourceOf(obj);
@@ -236,6 +253,16 @@ async function run(data: GameData) {
     }
   };
   load(data.globalScripts, null);
+  // ゲーム全体のスクリプトは、レベルを切り替えても動き続ける
+  const globals = new Set(instances);
+  // レベル側の「秒待つ」は、切り替えた後は再開しない
+  let generation = 0;
+  const levelApi = () => {
+    const born = generation;
+    const api = Object.create(game) as typeof game;
+    api.wait = (seconds: number) => game.wait(seconds).then(() => (born === generation ? undefined : new Promise<void>(() => {})));
+    return api;
+  };
   load(data.levelScripts, null);
   data.objects.forEach((o, i) => load(o.scripts ?? [], meshes[i]));
 
@@ -248,11 +275,31 @@ async function run(data: GameData) {
       s.update = undefined;
     };
     try {
-      const result = s[fn]?.(s.obj, game, dt) as Promise<unknown> | undefined;
+      const api = globals.has(s) ? game : (s.api ??= levelApi());
+      const result = s[fn]?.(s.obj, api, dt) as Promise<unknown> | undefined;
       result?.catch?.(fail); // asyncの関数
     } catch (e) {
       fail(e);
     }
+  };
+  const changeLevel = (level: (typeof levels)[number]) => {
+    generation++;
+    levelId = level.id;
+    [...sources.keys()].forEach((mesh) => destroy(mesh));
+    instances = instances.filter((s) => globals.has(s));
+    born = [];
+    for (const c of [perspective, flat]) {
+      c.position.set(0, 5, 8);
+      c.lookAt(0, 0, 0);
+    }
+    const objects = structuredClone(level.objects);
+    const made = objects.map((o) => add(o, scene, true));
+    objects.forEach((o, i) => { if (o.master) byId.get(o.master)?.add(made[i]); });
+    active = objects.filter((o) => o.camera).sort((a, b) => a.camera!.no - b.camera!.no)[0];
+    sounds.sync(data.objects, data.files);
+    const first = instances.length;
+    load(level.scripts ?? [], null);
+    instances.slice(first).forEach((s) => call(s, "start"));
   };
   await Promise.all(meshes.map((m) => m.userData.ready)); // モデルがそろってから始める
   instances.forEach((s) => call(s, "start"));
@@ -264,6 +311,11 @@ async function run(data: GameData) {
     const due = timers.filter((t) => t.at <= elapsed);
     timers = timers.filter((t) => t.at > elapsed);
     due.forEach((t) => t.resolve());
+    if (next) {
+      const level = next;
+      next = undefined;
+      changeLevel(level);
+    }
     const fresh = born;
     born = [];
     if (fresh.length) {
