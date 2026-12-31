@@ -1,5 +1,6 @@
-// 再生は独立したウィンドウで行う。ログの引き出しは Tab+Ctrl+L(または Ctrl+Shift+L)で出す
+// 再生は独立したウィンドウで行う。開発用の引き出しは Ctrl+Shiftを押したまま D→E→V で出す
 import type { ErrorPlace, GameData } from "../runtime/player";
+import { createDevKey } from "../runtime/input";
 import { closeWindow, openWindow } from "./windows";
 
 const SIDES = { right: "右", left: "左", top: "上", bottom: "下" };
@@ -35,7 +36,30 @@ export function play(win: Window, data: GameData, onClose: () => void, onLog: (t
   handle.title = "クリックで開閉、右クリックで位置を変更";
   const drawer = el("div", "drawer");
   drawer.hidden = true;
-  drawer.append(handle, list);
+  // 引き出しの中身: タブで切り替える
+  const button = (label: string, run: () => void) => {
+    const b = el("button", "", label);
+    b.type = "button";
+    b.onclick = run;
+    return b;
+  };
+  const command = (egmDev: string, value?: unknown) => frame.contentWindow?.postMessage({ egmDev, value }, "*");
+  const vars = el("ul"), objects = el("ul"), info = el("p"), levels = el("select");
+  const pause = button("一時停止", () => command("pause"));
+  levels.onchange = () => command("level", levels.value);
+  const control = el("div");
+  control.append(info, pause, button("コマ送り", () => command("step")), button("レベルをやり直す", () => command("reload")), levels);
+  const pages: [string, HTMLElement][] = [["ログ", list], ["変数", vars], ["オブジェクト", objects], ["操作", control]];
+  const panel = el("div", "drawer-panel"), tabs = el("div", "tabs");
+  const select = (page: HTMLElement) => pages.forEach(([, p], i) => {
+    p.hidden = p !== page;
+    tabs.children[i].classList.toggle("primary", p === page);
+  });
+  tabs.append(...pages.map(([label, page]) => button(label, () => select(page))));
+  panel.append(tabs, ...pages.map(([, page]) => page));
+  select(list);
+  drawer.append(handle, panel);
+  const lines = (box: HTMLElement, texts: string[]) => box.replaceChildren(...(texts.length ? texts : ["なし"]).map((t) => el("li", "", t)));
   const menu = el("div", "menu popup");
   menu.hidden = true;
 
@@ -48,7 +72,8 @@ export function play(win: Window, data: GameData, onClose: () => void, onLog: (t
   const layout = () => {
     drawer.dataset.side = side;
     drawer.classList.toggle("open", open);
-    handle.textContent = "ログ";
+    handle.textContent = "開発";
+    command("watch", open);
   };
   const show = () => {
     open = !!drawer.hidden || !open;
@@ -75,16 +100,33 @@ export function play(win: Window, data: GameData, onClose: () => void, onLog: (t
   };
   doc.addEventListener("pointerdown", (e) => { if (!menu.contains(e.target as Node)) menu.hidden = true; });
 
-  let tab = false;
-  doc.addEventListener("keydown", (e) => {
-    if (e.code === "Tab") { tab = true; e.preventDefault(); }
-    if (e.code === "KeyL" && e.ctrlKey && (tab || e.shiftKey)) { e.preventDefault(); show(); }
+  const devKey = createDevKey();
+  doc.addEventListener("keydown", (e) => devKey(e, show));
+  // 全画面中は、ブラウザの操作で閉じたり切り替わったりしにくくする(Chrome・Edge)
+  doc.addEventListener("fullscreenchange", () => {
+    const keyboard = (win.navigator as Navigator & { keyboard?: { lock(): Promise<void>; unlock(): void } }).keyboard;
+    if (doc.fullscreenElement) keyboard?.lock().catch(() => {});
+    else keyboard?.unlock();
   });
-  doc.addEventListener("keyup", (e) => { if (e.code === "Tab") tab = false; });
 
   win.addEventListener("message", (e) => {
     if (e.source !== frame.contentWindow) return;
-    const { egm, text, place } = e.data ?? {};
+    const { egm, text, place, state } = e.data ?? {};
+    if (egm === "state") {
+      info.textContent = `FPS ${state.fps} / オブジェクト ${state.count}個`;
+      pause.textContent = state.paused ? "再開" : "一時停止";
+      if (levels.ownerDocument.activeElement !== levels) {
+        levels.replaceChildren(...state.levels.map((l: { id: string; name: string }) => {
+          const o = el("option", "", l.name);
+          o.value = l.id;
+          return o;
+        }));
+        levels.value = state.level;
+      }
+      lines(vars, state.vars);
+      lines(objects, state.objects);
+      return;
+    }
     if (egm === "ready") { frame.contentWindow!.postMessage({ egmData: data }, "*"); frame.focus(); }
     else if (egm === "drawer") show();
     else if (egm === "log" || egm === "error") {

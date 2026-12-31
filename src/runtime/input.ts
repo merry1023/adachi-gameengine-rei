@@ -1,8 +1,21 @@
 // キーボードとマウス。「押した瞬間」「離した瞬間」は1フレームの間だけ真になる
+/** Ctrl+Shiftを押したまま D→E→V と押したらtrueになる判定を作る */
+export function createDevKey() {
+  let step = 0;
+  return (e: KeyboardEvent, open: () => void) => {
+    if (!e.ctrlKey || !e.shiftKey) { step = 0; return; }
+    if (e.repeat || e.key === "Control" || e.key === "Shift") return;
+    e.preventDefault(); // ブックマークなどのブラウザ操作を出さない
+    step = e.code === ["KeyD", "KeyE", "KeyV"][step] ? step + 1 : e.code === "KeyD" ? 1 : 0;
+    if (step === 3) { step = 0; open(); }
+  };
+}
+
 export function createInput(canvas: HTMLCanvasElement) {
   const held = new Set<string>(), pressed = new Set<string>(), released = new Set<string>();
   /** x・yは画面左上からの位置(px)、nx・nyは中央を0にした-1〜1(上が+) */
   const mouse = { x: 0, y: 0, nx: 0, ny: 0, dx: 0, dy: 0, wheel: 0, inside: false };
+  const devKey = createDevKey();
   const down = (code: string) => { if (!held.has(code)) pressed.add(code); held.add(code); };
   const up = (code: string) => { if (held.delete(code)) released.add(code); };
   const move = (e: PointerEvent) => {
@@ -15,8 +28,7 @@ export function createInput(canvas: HTMLCanvasElement) {
   addEventListener("keydown", (e) => {
     down(e.code);
     e.preventDefault();
-    // ログの引き出しを出す。Ctrl+Tabはブラウザが使うので、Tabを先に押す
-    if (e.code === "KeyL" && e.ctrlKey && (held.has("Tab") || e.shiftKey)) parent.postMessage({ egm: "drawer" }, "*");
+    devKey(e, () => parent.postMessage({ egm: "drawer" }, "*"));
   });
   addEventListener("keyup", (e) => up(e.code));
   addEventListener("blur", () => [...held].forEach(up));

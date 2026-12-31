@@ -142,13 +142,15 @@ body.play-window { margin:0; padding:0; height:100vh; overflow:hidden; display:b
 .drawer { position:fixed; display:flex; pointer-events:none; z-index:10; }
 .drawer[hidden] { display:none; }
 .drawer > * { pointer-events:auto; }
-.drawer .console { margin:0; overflow:auto; background:var(--panel); color:var(--ink); border:1px solid var(--line); max-height:none; }
-.drawer:not(.open) .console { display:none; }
+.drawer-panel { display:flex; flex-direction:column; overflow:hidden; box-sizing:border-box; background:var(--panel); color:var(--ink); border:1px solid var(--line); }
+.drawer-panel > :not(.tabs) { flex:1; min-height:0; overflow:auto; margin:0; padding:6px 8px; list-style:none; max-height:none; }
+.drawer-panel > [hidden] { display:none; }
+.drawer:not(.open) .drawer-panel { display:none; }
 .drawer-handle { align-self:center; flex:none; }
 .drawer[data-side="right"], .drawer[data-side="left"] { top:0; bottom:0; }
 .drawer[data-side="right"] { right:0; } .drawer[data-side="left"] { left:0; flex-direction:row-reverse; }
-.drawer[data-side="right"] .console, .drawer[data-side="left"] .console { width:min(360px,70vw); height:100%; box-sizing:border-box; }
+.drawer[data-side="right"] .drawer-panel, .drawer[data-side="left"] .drawer-panel { width:min(360px,70vw); height:100%; }
 .drawer[data-side="right"] .drawer-handle, .drawer[data-side="left"] .drawer-handle { writing-mode:vertical-rl; }
 .drawer[data-side="top"], .drawer[data-side="bottom"] { left:0; right:0; flex-direction:column; }
 .drawer[data-side="top"] { top:0; flex-direction:column-reverse; } .drawer[data-side="bottom"] { bottom:0; }
-.drawer[data-side="top"] .console, .drawer[data-side="bottom"] .console { height:35vh; box-sizing:border-box; }
+.drawer[data-side="top"] .drawer-panel, .drawer[data-side="bottom"] .drawer-panel { height:35vh; }
