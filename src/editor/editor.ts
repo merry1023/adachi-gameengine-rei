@@ -1,4 +1,5 @@
-import { createCamera, createObject, nextCameraNo, isSceneObject, SHAPES, type SceneObject, type Shape, type Vec3 } from "../core/scene";
+import { createCamera, createObject, createText, nextCameraNo, isSceneObject, isShape, SHAPES, type SceneObject, type Shape, type Vec3 } from "../core/scene";
+import { faceFields, textFields } from "./fields";
 import type { Project } from "../core/project";
 import { saveProject } from "../core/storage";
 import { attachBox } from "./attach";
@@ -48,7 +49,7 @@ export function createEditor(project: Project) {
   const usage = (id: string) => [
     ...(project.globalScripts?.includes(id) ? ["ゲーム全体"] : []),
     ...project.levels.filter((l) => l.scripts?.includes(id)).map((l) => l.name),
-    ...project.levels.flatMap((l) => l.objects.filter(isSceneObject).filter((x) => x.scripts?.includes(id) || x.asset === id).map((x) => x.name)),
+    ...project.levels.flatMap((l) => l.objects.filter(isSceneObject).filter((x) => x.scripts?.includes(id) || x.asset === id || Object.values(x.faces ?? {}).includes(id)).map((x) => x.name)),
   ].join("、") || "なし";
 
   const report = (text: string) => (status.textContent = text);
@@ -110,6 +111,10 @@ export function createEditor(project: Project) {
     const o = createCamera(nextCameraNo(objects));
     commit([...objects, o], [o.id]);
   };
+  const addText = () => {
+    const o = numbered(createText());
+    commit([...objects, o], [o.id]);
+  };
   const remove = () => selected.length && commit(objects.filter((o) => !selected.includes(o.id)), []);
   const duplicate = () => {
     const groups = new Map<string, string>();
@@ -134,7 +139,8 @@ export function createEditor(project: Project) {
     const ids = group ? selected : withGroup(selected);
     commit(objects.map((o) => (ids.includes(o.id) ? { ...o, group } : o)));
   };
-  const mergeable = () => chosen().length > 1 && chosen().every((o) => o.type !== "image" && o.type !== "sound" && o.type !== "model" && o.type !== "camera");
+  const editable = (o: SceneObject) => isShape(o.type) || o.type === "mesh";
+  const mergeable = () => chosen().length > 1 && chosen().every(editable);
   const merge = () => {
     const parts = chosen();
     const merged: SceneObject = {
@@ -190,7 +196,7 @@ export function createEditor(project: Project) {
     if (list.length > 1) items.push(["グループ化", () => setGroup(crypto.randomUUID())], ["1つのオブジェクトに結合", mergeable() ? merge : undefined]);
     if (list.some((o) => o.group)) items.push(["グループ解除", () => setGroup(undefined)]);
     // 画像・音(インポートしたファイル)は編集できない
-    if (list.length === 1) items.push(["ポリゴン編集", list[0].type !== "image" && list[0].type !== "sound" && list[0].type !== "model" && list[0].type !== "camera" ? () => { show(); viewport.startEdit(list[0].id); } : undefined]);
+    if (list.length === 1) items.push(["ポリゴン編集", editable(list[0]) ? () => { show(); viewport.startEdit(list[0].id); } : undefined]);
     const audio = list.filter((o) => o.type === "sound");
     if (audio.length) items.push([audio.every((o) => o.muted) ? "ミュート解除" : "ミュート", toggleMute]);
     if (audio.length) items.push([`${allFalloff() ? "☑" : "☐"} 距離減衰`, toggleFalloff]);
@@ -213,9 +219,9 @@ export function createEditor(project: Project) {
     onDropFile: (id, position) => void place(id, position),
   });
 
-  const adder = h("select", { ariaLabel: "オブジェクトを追加" }, h("option", { value: "" }, "＋ 追加"), h("option", { value: "camera" }, "カメラ"),
+  const adder = h("select", { ariaLabel: "オブジェクトを追加" }, h("option", { value: "" }, "＋ 追加"), h("option", { value: "camera" }, "カメラ"), h("option", { value: "text" }, "テキスト"),
     ...Object.entries(SHAPES).map(([value, label]) => h("option", { value }, label)));
-  adder.onchange = () => { if (adder.value === "camera") addCamera(); else add(adder.value as Shape); adder.value = ""; };
+  adder.onchange = () => { if (adder.value === "camera") addCamera(); else if (adder.value === "text") addText(); else add(adder.value as Shape); adder.value = ""; };
 
   /** 付けてあるbpをjsに変換する。失敗した場合は、再生画面のログにエラーを出す */
   const compiled = async (list: ProjectFile[]) => {
@@ -233,15 +239,15 @@ export function createEditor(project: Project) {
   const startPlay = async () => {
     if (starting) return;
     starting = true;
-    const used = new Set(objects.map((o) => o.asset));
+    const used = new Set(objects.flatMap((o) => [o.asset, ...Object.values(o.faces ?? {})]));
     const folders = new Set(files.filter((f) => used.has(f.id) && mediaType(f) === "model").map((f) => f.parent));
     let list: ProjectFile[];
     const info: Record<string, AudioInfo> = {};
-    // スクリプトがあれば、どの音も鳴らせるように入れておく
+    // スクリプトがあれば、どの音・画像・動画も使えるように入れておく
     const scripted = !!(project.globalScripts?.length || level.scripts?.length || objects.some((o) => o.scripts?.length));
     try {
       list = await compiled(files.filter((f) => f.kind === "js" || f.kind === "bp" || f.kind === "struct" || used.has(f.id) ||
-        (scripted && mediaType(f) === "audio") || (f.kind === "asset" && folders.has(f.parent))));
+        (scripted && ["audio", "image", "video"].includes(mediaType(f) ?? "")) || (f.kind === "asset" && folders.has(f.parent))));
       const sound = list.filter((f) => mediaType(f) === "audio" && f.data);
       if (scripted && sound.length) {
         const { audioInfo } = await import("./audiometa");
@@ -324,7 +330,9 @@ export function createEditor(project: Project) {
       ...(o.camera ? [vector("position", "位置"), vector("rotation", "回転(度)"), ...lensFields(o.camera)]
         : o.type === "sound" ? [vector("position", "位置"), h("label", { className: "check" }, muted, "ミュート"),
         h("label", { className: "check" }, h("input", { type: "checkbox", checked: !!o.falloff, onchange: toggleFalloff }), "距離減衰")]
-        : [vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率"), h("label", {}, "色", color)]),
+        : o.type === "text" ? [...textFields(o, (change) => patch(o.id, change), render), vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率")]
+        : [vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率"), h("label", {}, "色", color),
+          ...(isShape(o.type) ? [faceFields(o, files, (change) => patch(o.id, change))] : [])]),
       attachBox("スクリプト", o.scripts ?? [], files, (scripts) => patch(o.id, { scripts })), actions);
   }
 
@@ -431,6 +439,7 @@ export function createEditor(project: Project) {
       inner = createBpView(element, f, () => { save(); content.render(); }, () => void exportJs(f), () => ({
         structs: files.filter((x) => x.kind === "struct"),
         sounds: files.filter((x) => mediaType(x) === "audio").map((x) => x.name),
+        media: files.filter((x) => mediaType(x) === "image" || mediaType(x) === "video").map((x) => x.name),
       }));
     }).catch(() => element.replaceChildren(h("p", { className: "note" }, "読み込めませんでした。ページを再読み込みしてください。")));
     return {

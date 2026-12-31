@@ -68,6 +68,8 @@ export function createBpView(element: HTMLElement, file: ProjectFile, onChange: 
     move: { scrollbars: true, drag: true, wheel: false },
   });
   stage.append(preview);
+  // プルダウンや入力欄は標準だと描画領域の中に作られ、狭いと切れたり他の欄の下に隠れたりするので、ページ直下に出す
+  Blockly.setParentContainer(document.body);
   ws.showContextMenu = (e: Event) => {
     const { clientX, clientY } = e as PointerEvent;
     menu.open(clientX, clientY);

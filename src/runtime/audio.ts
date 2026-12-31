@@ -13,6 +13,7 @@ export function createGameAudio(files: ProjectFile[], info: Record<string, Audio
   const effects = new Set<HTMLAudioElement>();
   let bgm: { id: string; el: HTMLAudioElement } | undefined;
   let bgmPaused = false;
+  const volume = { bgm: 1, se: 1 };
 
   const find = (name: unknown) => {
     const wanted = String(name);
@@ -49,6 +50,7 @@ export function createGameAudio(files: ProjectFile[], info: Record<string, Audio
       bgm?.el.pause();
       bgm = { id: file.id, el: new Audio(url(file)) };
       bgm.el.loop = true;
+      bgm.el.volume = volume.bgm;
       bgmPaused = false;
       play(bgm.el);
     },
@@ -63,11 +65,18 @@ export function createGameAudio(files: ProjectFile[], info: Record<string, Audio
       const el = new Audio(url(find(name)));
       // 鳴らしすぎで重くならないように、古いものから止める
       if (effects.size >= 32) { const first = effects.values().next().value!; first.pause(); effects.delete(first); }
+      el.volume = volume.se;
       effects.add(el);
       el.onended = () => effects.delete(el);
       play(el);
     },
     stopSe() { effects.forEach((el) => el.pause()); effects.clear(); },
+    /** BGM・効果音の音量(0〜1)。これから鳴らす音にも効く */
+    setVolume(kind: "bgm" | "se", value: number) {
+      volume[kind] = value;
+      if (kind === "se") effects.forEach((el) => (el.volume = value));
+      else if (bgm) bgm.el.volume = value;
+    },
     info: (name: unknown): AudioInfo => ({ ...(info[find(name).id] ?? EMPTY) }),
   };
 }

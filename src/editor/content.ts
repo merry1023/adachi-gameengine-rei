@@ -162,8 +162,9 @@ export function createContent(o: Options) {
   grid.classList.toggle("below", loadTileView() === "below");
 
   grid.oncontextmenu = (e) => showMenu(e, newItems);
+  const plus = button("＋", () => {});
   const files = h("div", { className: "content-files" },
-    h("div", { className: "toolbar" }, button("＋", () => {}), button("インポート", () => picker.click()), path, search), grid);
+    h("div", { className: "toolbar" }, plus, button("インポート", () => picker.click()), path, search), grid);
   const logs = createLogView((place) => o.jump(place));
   const select = (log: boolean) => {
     files.hidden = log;
@@ -181,7 +182,6 @@ export function createContent(o: Options) {
     e.preventDefault();
     void importFiles(e.dataTransfer.files);
   };
-  const plus = element.querySelector("button")!;
   plus.ariaLabel = "新規作成";
   plus.onclick = (e) => showMenu(e, newItems);
   element.onkeydown = (e) => e.stopPropagation(); // Deleteなどでオブジェクトが消えないように

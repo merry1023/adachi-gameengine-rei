@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import type { ProjectFile } from "../core/files";
 import { extrude, primitive } from "../core/mesh";
-import type { MeshData, SceneObject, Vec3 } from "../core/scene";
+import { isShape, type MeshData, type SceneObject, type Vec3 } from "../core/scene";
 import { applyObject, buildGeometry, createMesh, disposeMesh, faceNormal } from "../runtime/shapes";
 import { FILE_DRAG } from "./content";
 import { dialog, h } from "./dom";
@@ -165,12 +165,16 @@ export function createViewport(events: Events) {
   const objectsIn = (inside: (x: number, y: number) => boolean) => {
     const r = canvas.getBoundingClientRect();
     return [...meshes].filter(([, m]) => {
-      m.updateMatrixWorld();
+      m.updateMatrixWorld(true);
+      const points = [new THREE.Vector3().setFromMatrixPosition(m.matrixWorld)];
       const p = m.geometry.getAttribute("position");
-      const points = [new THREE.Vector3()];
-      for (let i = 0; i < p.count; i++) points.push(new THREE.Vector3().fromBufferAttribute(p, i));
+      if (p) for (let i = 0; i < p.count; i++) points.push(new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld));
+      else { // 3Dモデルは本体が空なので、中身を囲む箱の角で調べる
+        const b = new THREE.Box3().setFromObject(m);
+        if (!b.isEmpty()) for (let i = 0; i < 8; i++) points.push(new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z));
+      }
       return points.some((v) => {
-        v.applyMatrix4(m.matrixWorld).project(camera);
+        v.project(camera);
         return v.z < 1 && inside(r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height);
       });
     }).map(([id]) => id);
@@ -280,14 +284,15 @@ export function createViewport(events: Events) {
 
   function startEdit(id: string) {
     const o = objects.find((x) => x.id === id), mesh = meshes.get(id);
-    if (!o || !mesh || o.type === "image" || o.type === "sound" || o.type === "model" || o.type === "camera") return;
+    if (!o || !mesh || !(isShape(o.type) || o.type === "mesh")) return;
     finish(false);
     editId = id;
     objectMode = true;
     held.clear();
     const data = o.geometry ?? primitive(o.type as Parameters<typeof primitive>[0]);
-    mesh.geometry.dispose();
-    mesh.geometry = buildGeometry(data); // 面を選べるようにポリゴンから作り直す
+    // 面を選べるようにポリゴンから作り直す。編集中は画像・動画を貼らない
+    mesh.userData.key = undefined;
+    applyObject(mesh, { ...o, geometry: data }, files, true);
     mesh.userData.geometry = o.geometry;
     poly.set(mesh, data, new Set());
     target();
@@ -366,8 +371,8 @@ export function createViewport(events: Events) {
       pitch = THREE.MathUtils.clamp(pitch + dy * 0.006, -1.5, 1.5);
     }
   }, { signal });
-  canvas.addEventListener("pointerup", (e) => {
-    if (e.button !== 0) return;
+  const endPress = () => { marquee.hidden = true; press = undefined; gizmoUsed = false; };
+  const release = (e: PointerEvent) => {
     if (press && !gizmoUsed) {
       const from = press;
       const box = !marquee.hidden;
@@ -381,11 +386,13 @@ export function createViewport(events: Events) {
       } else if (box) events.onBox(objectsIn(inside), e.shiftKey);
       else events.onPick(objectAt(e), e.shiftKey);
     }
-    marquee.hidden = true;
-    press = undefined;
-    gizmoUsed = false;
-  }, { signal });
-  canvas.addEventListener("pointercancel", () => { marquee.hidden = true; press = undefined; gizmoUsed = false; }, { signal });
+  };
+  // 選択の処理で失敗しても、四角が残らないようにする
+  const finishPress = (e: PointerEvent) => { try { release(e); } finally { endPress(); } };
+  canvas.addEventListener("pointerup", (e) => { if (e.button === 0) finishPress(e); }, { signal });
+  // 画面の外で離すなどでpointerupが来なかった場合も確定する
+  canvas.addEventListener("pointermove", (e) => { if (press && !(e.buttons & 1)) finishPress(e); }, { signal });
+  canvas.addEventListener("pointercancel", endPress, { signal });
   canvas.addEventListener("contextmenu", (e) => {
     // 変形の取消に使った右クリックではメニューを出さない
     if (menuPress) events.onContext(editId ? undefined : objectAt(e), e.clientX, e.clientY);

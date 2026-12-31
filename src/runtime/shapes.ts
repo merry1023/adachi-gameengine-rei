@@ -3,6 +3,7 @@ import type { ProjectFile } from "../core/files";
 import { loadModel } from "./models";
 import { primitive } from "../core/mesh";
 import type { MeshData, SceneObject, Shape } from "../core/scene";
+import { faceAssets, releaseMedia, syncMedia, textSurface } from "./surface";
 
 const GEOMETRY: Record<Shape, () => THREE.BufferGeometry> = {
   box: () => new THREE.BoxGeometry(1, 1, 1),
@@ -74,9 +75,12 @@ function speakerTexture(muted: boolean) {
   return texture;
 }
 
-const disposeMaterial = (m: THREE.Material) => {
-  (m as THREE.MeshBasicMaterial).map?.dispose();
-  m.dispose();
+const disposeMaterial = (material: THREE.Material | THREE.Material[]) => {
+  for (const m of [material].flat()) {
+    const map = (m as THREE.MeshBasicMaterial).map;
+    if (map && !map.userData.shared) map.dispose();
+    m.dispose();
+  }
 };
 
 export function disposeMesh(mesh: THREE.Mesh) {
@@ -84,12 +88,13 @@ export function disposeMesh(mesh: THREE.Mesh) {
     child.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       o.geometry.dispose();
-      [o.material].flat().forEach(disposeMaterial);
+      disposeMaterial(o.material);
     });
     mesh.remove(child);
   }
+  releaseMedia(mesh);
   mesh.geometry.dispose();
-  disposeMaterial(mesh.material as THREE.Material);
+  disposeMaterial(mesh.material);
 }
 
 /** 中身はapplyObjectで作る */
@@ -101,16 +106,25 @@ export function applyObject(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile
   const [x, y, z] = o.rotation.map(THREE.MathUtils.degToRad);
   mesh.rotation.set(x, y, z);
   mesh.scale.set(...o.scale);
+  applyAppearance(mesh, o, files, editor);
+}
 
+/** 位置・回転・拡大率は変えずに、見た目だけを反映する(スクリプトからの変更にも使う) */
+export function applyAppearance(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile[], editor = false) {
   const image = o.type === "image" ? files.find((f) => f.id === o.asset)?.data : undefined;
   const model = o.type === "model" ? files.find((f) => f.id === o.asset) : undefined;
-  const key = [o.type, image, model?.data, o.type === "sound" && o.muted, !!o.geometry?.c];
+  const faces = faceAssets(o, files);
+  const text = o.type === "text" ? JSON.stringify(o.text) : undefined;
+  const key = [o.type, image, model?.data, o.type === "sound" && o.muted, !!o.geometry?.c, text, !!faces?.grouped];
   const old = mesh.userData.key as unknown[] | undefined;
   const changed = !old || key.some((k, i) => k !== old[i]);
+  const label = changed && o.type === "text" ? textSurface(o.text!) : undefined;
+  // テキストは中身が変わったときだけ板を作り直す
   if (changed || mesh.userData.geometry !== o.geometry) {
     if (o.type !== "model") mesh.geometry.dispose();
     mesh.geometry = o.geometry ? buildGeometry(o.geometry)
       : o.type === "image" ? new THREE.PlaneGeometry(1, 1)
+      : o.type === "text" ? new THREE.PlaneGeometry(label!.width, label!.height)
       : o.type === "model" ? mesh.geometry
       : o.type === "sound" ? new THREE.PlaneGeometry(0.6, 0.6)
       // 尖った側が本体、広い側が写す方向(-Z)
@@ -123,7 +137,7 @@ export function applyObject(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile
       disposeMesh(mesh);
       mesh.geometry = new THREE.BufferGeometry();
     }
-    disposeMaterial(mesh.material as THREE.Material);
+    disposeMaterial(mesh.material);
     if (o.type === "model") {
       // 本体は空のまま、読み込んだモデルを子にする
       mesh.material = new THREE.MeshBasicMaterial({ visible: false });
@@ -144,6 +158,8 @@ export function applyObject(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile
       const map = image ? new THREE.TextureLoader().load(image) : null;
       if (map) map.colorSpace = THREE.SRGBColorSpace;
       mesh.material = new THREE.MeshBasicMaterial({ map, transparent: true, alphaTest: 0.01, side: THREE.DoubleSide });
+    } else if (o.type === "text") {
+      mesh.material = new THREE.MeshBasicMaterial({ map: label!.texture, transparent: true, alphaTest: 0.01, side: THREE.DoubleSide });
     } else if (o.type === "sound") {
       // ゲーム中は見えない。エディタではアイコンを常にカメラへ向ける
       mesh.material = new THREE.MeshBasicMaterial({ map: editor ? speakerTexture(!!o.muted) : null, transparent: true, depthTest: false, depthWrite: false, visible: editor });
@@ -153,16 +169,27 @@ export function applyObject(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile
       // ゲーム中は見えない
       mesh.material = new THREE.MeshBasicMaterial({ wireframe: true, visible: editor });
     } else {
-      mesh.material = new THREE.MeshStandardMaterial({
+      const make = () => new THREE.MeshStandardMaterial({
         vertexColors: !!o.geometry?.c,
         side: o.geometry || o.type === "plane" ? THREE.DoubleSide : THREE.FrontSide,
       });
+      // 面ごとに貼る場合は、面の数だけ材質を用意する
+      mesh.material = faces?.grouped ? faces.ids.map(make) : make();
     }
     mesh.userData.key = key;
   }
-  const material = mesh.material as THREE.MeshStandardMaterial;
-  if (o.geometry?.c || o.type === "sound") material.color.set(0xffffff);
-  else material.color.set(image === undefined && o.type === "image" ? "#ff00ff" : o.color);
+  const texture = syncMedia(mesh, o, files, faces?.ids ?? [], editor);
+  [mesh.material].flat().forEach((m, i) => {
+    const material = m as THREE.MeshStandardMaterial;
+    const map = faces && texture(faces.ids[i]);
+    if (material.isMeshStandardMaterial && material.map !== (map || null)) {
+      material.map = map || null;
+      material.needsUpdate = true;
+    }
+    // 画像・動画・文字は、元の色のまま見せる
+    if (o.geometry?.c || o.type === "sound" || o.type === "text" || map) material.color.set(0xffffff);
+    else material.color.set(image === undefined && o.type === "image" ? "#ff00ff" : o.color);
+  });
 }
 
 /** 素材を置いた音を、ミュートでないものだけループ再生する。距離減衰する音は立体音響になる */
@@ -170,6 +197,8 @@ export function createSounds() {
   interface Voice { data: string; spatial: boolean; panner?: PannerNode; stop(): void }
   const playing = new Map<string, Voice>();
   const context = new AudioContext();
+  const master = context.createGain();
+  master.connect(context.destination);
   const source = new THREE.Vector3(), forward = new THREE.Vector3(), up = new THREE.Vector3();
   let paused = false;
   const resume = () => { if (!paused && context.state === "suspended") context.resume().catch(() => {}); };
@@ -182,8 +211,8 @@ export function createSounds() {
     node.loop = true;
     // 2以内で最大、30で聞こえなくなる
     const panner = spatial ? new PannerNode(context, { panningModel: "HRTF", distanceModel: "linear", refDistance: 2, maxDistance: 30 }) : undefined;
-    if (panner) node.connect(panner).connect(context.destination);
-    else node.connect(context.destination);
+    if (panner) node.connect(panner).connect(master);
+    else node.connect(master);
     let stopped = false;
     fetch(data).then((r) => r.arrayBuffer()).then((b) => context.decodeAudioData(b)).then((buffer) => {
       if (stopped) return;
@@ -227,6 +256,8 @@ export function createSounds() {
         v.panner!.positionX.value = q.x; v.panner!.positionY.value = q.y; v.panner!.positionZ.value = q.z;
       }
     },
+    /** 環境音全体の音量(0〜1) */
+    setVolume(value: number) { master.gain.value = value; },
     setPaused(value: boolean) {
       paused = value;
       if (paused) context.suspend().catch(() => {});

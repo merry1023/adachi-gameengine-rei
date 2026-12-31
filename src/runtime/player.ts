@@ -2,8 +2,9 @@
 import * as THREE from "three";
 import type { ProjectFile } from "../core/files";
 import type { SceneObject } from "../core/scene";
+import { createGameApi } from "./api";
 import { applyObject, createMesh, createSounds } from "./shapes";
-import { createGameAudio, type AudioInfo } from "./audio";
+import type { AudioInfo } from "./audio";
 import { createStruct } from "../core/struct";
 
 export interface GameData {
@@ -36,22 +37,23 @@ async function run(data: GameData) {
   scene.add(new THREE.HemisphereLight(0xffffff, 0x333844, 1.5), sun);
   // レベルにカメラがあれば番号が一番小さいものを使い、なければ固定の視点
   const view = data.objects.filter((o) => o.camera).sort((a, b) => a.camera!.no - b.camera!.no)[0];
-  const lens = view?.camera;
-  const camera: THREE.PerspectiveCamera | THREE.OrthographicCamera = lens?.ortho
-    ? new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000)
-    : new THREE.PerspectiveCamera(lens?.fov ?? 60, 1, 0.1, 1000);
-  camera.position.set(0, 5, 8);
-  camera.lookAt(0, 0, 0);
-  const resize = () => {
-    renderer.setSize(innerWidth, innerHeight);
+  // 投影方法はスクリプトで切り替えられるので、両方用意しておく
+  const perspective = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+  const orthographic = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
+  for (const c of [perspective, orthographic]) { c.position.set(0, 5, 8); c.lookAt(0, 0, 0); }
+  const project = (lens?: SceneObject["camera"]) => {
     const aspect = innerWidth / innerHeight;
-    if (camera instanceof THREE.PerspectiveCamera) camera.aspect = aspect;
-    else {
-      const half = (lens?.size ?? 10) / 2;
-      Object.assign(camera, { left: -half * aspect, right: half * aspect, top: half, bottom: -half });
+    if (lens?.ortho) {
+      const half = lens.size / 2;
+      Object.assign(orthographic, { left: -half * aspect, right: half * aspect, top: half, bottom: -half });
+      orthographic.updateProjectionMatrix();
+      return orthographic;
     }
-    camera.updateProjectionMatrix();
+    Object.assign(perspective, { fov: lens?.fov ?? 60, aspect });
+    perspective.updateProjectionMatrix();
+    return perspective;
   };
+  const resize = () => renderer.setSize(innerWidth, innerHeight);
   addEventListener("resize", resize);
   resize();
 
@@ -65,6 +67,7 @@ async function run(data: GameData) {
     const mesh = createMesh();
     applyObject(mesh, o, data.files);
     mesh.name = o.name;
+    mesh.userData.object = structuredClone(o); // スクリプトで変えられる現在の状態
     scene.add(mesh);
     return mesh;
   });
@@ -76,12 +79,12 @@ async function run(data: GameData) {
   const game = {
     /** ゲーム内の時間で待つ。0秒なら次のフレームまで */
     wait: (seconds: number) => new Promise<void>((resolve) => timers.push({ at: elapsed + Math.max(0, Number(seconds) || 0), resolve })),
-    audio: createGameAudio(data.files, data.audioInfo),
     struct: (name: string) => createStruct(data.files, String(name)),
     input: { isDown: (code: string) => held.has(code) },
     find: (name: string) => scene.getObjectByName(name),
     log: (...args: unknown[]) => send("log", args.map(String).join(" ")),
     vars: {} as Record<string, unknown>,
+    ...createGameApi(data.files, data.audioInfo, meshes, sounds),
   };
 
   const instances: Instance[] = [];
@@ -129,6 +132,7 @@ async function run(data: GameData) {
     instances.forEach((s) => call(s, "update", dt));
     // カメラのオブジェクトをスクリプトで動かすと、視点も動く
     const eye = view && byId.get(view.id);
+    const camera = project(eye?.userData.object.camera);
     if (eye) {
       camera.position.copy(eye.position);
       camera.quaternion.copy(eye.quaternion);

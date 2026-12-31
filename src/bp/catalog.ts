@@ -3,7 +3,7 @@ import * as Blockly from "blockly/core";
 import type { ProjectFile } from "../core/files";
 import { parseStruct, structName } from "../core/struct";
 
-export interface Assets { structs: ProjectFile[]; sounds: string[] }
+export interface Assets { structs: ProjectFile[]; sounds: string[]; media: string[] }
 
 type State = Blockly.serialization.blocks.State;
 export type Entry =
@@ -45,7 +45,22 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
       item("BGMを指定の秒へ移動", "egm_bgm_seek", { inputs: { SEC: num(30) } }),
       item("BGMの再生位置", "egm_bgm_time"),
       item("効果音をすべて停止", "egm_se_stop"),
+      item("音量を変える", "egm_volume", { inputs: { VALUE: num(50) } }),
       each("曲の情報", "egm_audio_info"),
+    ];
+  };
+  const media = (): Entry[] => {
+    const names = assets.media.length ? assets.media : ["movie.mp4"];
+    const on = (label: string, type: string, rest: Omit<State, "type"> = {}) => item(label, type, { ...rest, inputs: { T: me, ...rest.inputs } });
+    return [
+      folder("面に表示する", ...names.map((n) => on(n, "egm_media_show", { inputs: { NAME: str(n) } }))),
+      on("画像・動画を消す", "egm_media_hide"),
+      on("動画を一時停止・再開・最初から・停止", "egm_media_control"),
+      on("動画を秒数だけ進める・戻す", "egm_media_skip", { inputs: { SEC: num(10) } }),
+      on("動画を指定の秒へ移動", "egm_media_seek", { inputs: { SEC: num(30) } }),
+      on("動画の再生位置・長さ", "egm_media_get"),
+      on("動画の音量", "egm_media_volume", { inputs: { VALUE: num(50) } }),
+      on("動画のループ・消音", "egm_media_flag"),
     ];
   };
   const variables = (): Entry[] => [
@@ -87,8 +102,30 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
           item("軸を指定して回転する", "egm_rotate", { fields: { AXIS: "y" }, inputs: { T: me, DEG: num(90) } }),
           xyz("回転を決める", "egm_set_rotation")),
         folder("大きさ", xyz("拡大率を決める", "egm_set_scale", 1))),
-      folder("調べる", item("位置・回転・拡大率", "egm_get", { inputs: { T: me } })),
-      folder("見た目", item("表示する・隠す", "egm_visible", { inputs: { T: me } }))),
+      folder("調べる",
+        item("位置・回転・拡大率", "egm_get", { inputs: { T: me } }),
+        item("名前", "egm_get_name", { inputs: { T: me } }),
+        item("色", "egm_get_color", { inputs: { T: me } })),
+      folder("見た目",
+        item("表示する・隠す", "egm_visible", { inputs: { T: me } }),
+        item("色を変える", "egm_set_color", { inputs: { T: me, VALUE: { shadow: { type: "egm_color", fields: { COLOR: "#e53935" } } } } }),
+        item("色", "egm_color"),
+        item("名前を変える", "egm_set_name", { inputs: { T: me, VALUE: str("名前") } })),
+      folder("テキスト",
+        item("内容・サイズ・色を変える", "egm_text_set", { inputs: { T: me, VALUE: str("こんにちは") } }),
+        item("背景の表示・太字", "egm_text_flag", { inputs: { T: me } }),
+        item("文字揃え", "egm_text_align", { inputs: { T: me }, fields: { VALUE: "center" } }),
+        item("フォント", "egm_text_font", { inputs: { T: me } }),
+        item("テキストの内容などを調べる", "egm_text_get", { inputs: { T: me } }),
+        item("色", "egm_color")),
+      folder("カメラ",
+        item("投影を切り替える", "egm_camera_projection", { inputs: { T: me } }),
+        item("視野角・映る大きさを変える", "egm_camera_set", { inputs: { T: me, VALUE: num(60) } }),
+        item("カメラの設定を調べる", "egm_camera_get", { inputs: { T: me } })),
+      folder("音のオブジェクト",
+        item("ミュート・距離減衰を変える", "egm_sound_set", { inputs: { T: me } }),
+        item("ミュート・距離減衰を調べる", "egm_sound_get", { inputs: { T: me } }))),
+    { label: "画像・動画", children: media },
     { label: "音", children: audio },
     { label: "構造体・ベクトル", children: structs },
     folder("制御",
@@ -124,7 +161,8 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
       folder("文字",
         item("文字", "text"),
         item("文字をつなげる", "text_join"),
-        item("文字の長さ", "text_length")),
+        item("文字の長さ", "text_length"),
+        item("改行(文字をつなげると一緒に使う)", "egm_newline")),
       folder("リスト",
         item("リストを作る", "lists_create_with"),
         item("リストの長さ", "lists_length"),
