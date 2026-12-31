@@ -28,7 +28,7 @@ const color = (value: unknown) => {
 };
 
 export function createGameApi(files: ProjectFile[], info: Record<string, AudioInfo> | undefined,
-  meshes: THREE.Mesh[], sounds: ReturnType<typeof createSounds>) {
+  meshes: () => THREE.Mesh[], sounds: ReturnType<typeof createSounds>) {
   const audio = createGameAudio(files, info);
   let videoVolume = 1;
   /** オブジェクトの現在の状態 */
@@ -48,7 +48,7 @@ export function createGameApi(files: ProjectFile[], info: Record<string, AudioIn
   };
 
   // 自動再生が止められた動画は、次の操作で音を戻して再生する
-  const resume = () => meshes.forEach((m) => videosOf(m).forEach((el) => {
+  const resume = () => meshes().forEach((m) => videosOf(m).forEach((el) => {
     el.muted = !!state(m).videoMuted;
     if (!videoState(m).paused && el.paused && !el.ended) playVideo(el);
   }));
@@ -132,11 +132,15 @@ export function createGameApi(files: ProjectFile[], info: Record<string, AudioIn
       const next = color(v);
       if (next === (o.text?.color ?? o.color) && !o.geometry?.c) return;
       if (o.text) o.text = { ...o.text, color: next };
-      else o.color = next;
+      else {
+        o.color = next;
+        mesh.userData.recolored = true; // 複製にも引き継ぐ
+      }
       // 結合で付いた面ごとの色は消して、全体をその色にする
       if (o.geometry?.c) o.geometry = { v: o.geometry.v, f: o.geometry.f };
       refresh(mesh);
     });
+    volumeOf(mesh); // 再生中に生成したものにも、動画の音量を反映する
     if (o.type !== "text") return;
     const text = <K extends keyof TextData>(name: string, key: K, parse: (v: unknown) => TextData[K]) =>
       prop(name, () => o.text![key], (v: unknown) => {
@@ -167,7 +171,7 @@ export function createGameApi(files: ProjectFile[], info: Record<string, AudioIn
         if (is("bgm")) audio.setVolume("bgm", value);
         if (is("se")) audio.setVolume("se", value);
         if (is("ambient")) sounds.setVolume(value);
-        if (is("video")) { videoVolume = value; meshes.forEach(volumeOf); }
+        if (is("video")) { videoVolume = value; meshes().forEach(volumeOf); }
       },
     },
     media,
