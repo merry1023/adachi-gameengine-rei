@@ -28,6 +28,12 @@ function lineOf(e: unknown) {
   return found ? Math.max(1, Number(found[1]) - 2) : undefined;
 }
 
+type Point = THREE.Object3D | { x: number; y: number; z: number };
+const worldOf = (p: Point) => {
+  if (!p) throw new Error("対象のオブジェクトがありません");
+  return p instanceof THREE.Object3D ? p.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(p.x, p.y, p.z);
+};
+
 async function run(data: GameData) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   document.body.append(renderer.domElement);
@@ -124,6 +130,13 @@ async function run(data: GameData) {
       fullscreen: () => document.documentElement.requestFullscreen().then(() => true, () => false),
     },
     find: (name: string) => scene.getObjectByName(name),
+    /** 2つの間の距離。オブジェクトでもベクトルでも指定できる */
+    distance: (a: Point, b: Point) => worldOf(a).distanceTo(worldOf(b)),
+    /** 対象の方を向く。カメラは写す方向を対象へ向ける */
+    lookAt(obj: THREE.Object3D, target: Point) {
+      obj.lookAt(worldOf(target));
+      if ("cameraNo" in obj) obj.rotateY(Math.PI); // カメラは-Zが前
+    },
     log: (...args: unknown[]) => send("log", args.map(String).join(" ")),
     flowLog: createFlowLog(),
     vars: {} as Record<string, unknown>,
