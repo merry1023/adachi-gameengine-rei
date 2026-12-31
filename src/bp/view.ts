@@ -6,6 +6,7 @@ import { createAddMenu } from "./addmenu";
 import { catalog, type Assets } from "./catalog";
 import { generate } from "./compile";
 import "./blocks";
+import { setUiFiles } from "./uiblocks";
 
 // 変数名の入力は、ブラウザ標準の入力欄ではなくエディタのダイアログを使う
 Blockly.dialog.setPrompt((message, initial, done) => {
@@ -20,9 +21,10 @@ const DARK = Blockly.Theme.defineTheme("egm-dark", {
   componentStyles: { workspaceBackgroundColour: "#1b2028", scrollbarColour: "#414b5a" },
 });
 
-export function createBpView(element: HTMLElement, file: ProjectFile, onChange: () => void, onCompile: () => void, assets: () => Assets) {
+export function createBpView(element: HTMLElement, file: ProjectFile, onChange: () => void, onCompile: () => void, assets: () => Assets, uiFiles: () => ProjectFile[]) {
+  setUiFiles(uiFiles()); // 読み込む前に、UIの名前を引けるようにする
   const stage = h("div", { className: "bp-stage" });
-  const menu = createAddMenu(() => catalog(ws, assets()), (entry, x, y) => {
+  const menu = createAddMenu(() => (setUiFiles(uiFiles()), catalog(ws, assets())), (entry, x, y) => {
     if ("action" in entry) return entry.action();
     if (!("block" in entry)) return;
     Blockly.Events.setGroup(true);

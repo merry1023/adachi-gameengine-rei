@@ -25,7 +25,10 @@ export function createInput(canvas: HTMLCanvasElement) {
     mouse.ny = 1 - (e.clientY / innerHeight) * 2;
     mouse.inside = true;
   };
+  const typing = (e: Event) => e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+  addEventListener("focusin", (e) => { if (typing(e)) [...held].forEach(up); });
   addEventListener("keydown", (e) => {
+    if (typing(e)) return; // 入力欄への文字入力はゲームの操作にしない
     down(e.code);
     e.preventDefault();
     devKey(e, () => parent.postMessage({ egm: "drawer" }, "*"));

@@ -10,15 +10,20 @@ import { createStruct } from "../core/struct";
 import { createFlowLog } from "./flowlog";
 import { createGameApi } from "./api";
 
+import { createGameUi } from "./ui";
+
 export interface GameData {
   objects: SceneObject[];
   files: ProjectFile[];
   levelScripts: string[];
-  levels?: { id: string; name: string; objects: SceneObject[]; scripts?: string[] }[];
+  levels?: { id: string; name: string; objects: SceneObject[]; scripts?: string[]; ui?: string[] }[];
   levelId?: string;
   lastOrder?: number;
   globalScripts: string[];
   audioInfo?: Record<string, AudioInfo>;
+  screen: { width: number; height: number };
+  ui: string[]; // 開始するレベルで表示するUIファイル
+  globalUi?: string[];
 }
 
 interface Script { start?: Function; update?: Function; block?: () => string }
@@ -26,6 +31,9 @@ interface Instance extends Script { api?: object; id: string; name: string; obj:
 export interface ErrorPlace { file: string; line?: number; block?: string }
 
 const send = (type: string, text = "", place?: ErrorPlace) => parent.postMessage({ egm: type, text, place }, "*");
+
+// 再生は別ウィンドウなので、postMessageの送信元は再生ウィンドウ(parent)ではなく、それを開いた編集画面になる
+const fromEditor = (e: MessageEvent) => !!e.source && (e.source === parent || e.source === parent.opener);
 
 // new Functionは先頭に2行足すので、その分を引く
 function lineOf(e: unknown) {
@@ -90,6 +98,9 @@ async function run(data: GameData) {
   const sounds = createSounds();
   sounds.sync(data.objects, data.files);
   const byId = new Map(data.objects.map((o, i) => [o.id, meshes[i]]));
+  const vars: Record<string, unknown> = {};
+  const ui = createGameUi({ files: data.files, screen: data.screen, attached: [...(data.globalUi ?? []), ...data.ui] }, vars,
+    { restart: () => send("restart"), error: (text) => send("error", text) });
   const sources = new Map<THREE.Object3D, SceneObject>();
   const api = createGameApi(data.files, data.audioInfo, () => [...byId.values()], sounds);
   // インスペクタの項目をスクリプトから読み書きできるようにする
@@ -225,7 +236,8 @@ async function run(data: GameData) {
     },
     log: (...args: unknown[]) => send("log", args.map(String).join(" ")),
     flowLog: createFlowLog((text) => send("log", `(米) ${text}`)),
-    vars: {} as Record<string, unknown>,
+    vars,
+    ui: ui.api,
     camera: {
       /** 番号か名前でカメラを切り替える */
       use(target: number | string) {
@@ -260,6 +272,8 @@ async function run(data: GameData) {
   const levelApi = () => {
     const born = generation;
     const api = Object.create(game) as typeof game;
+    // レベル側で登録したUIのイベントは、切り替えると消す
+    api.ui = { ...ui.api, onClick: (ref, fn) => ui.api.onClick(ref, fn, true), onInput: (ref, fn) => ui.api.onInput(ref, fn, true) };
     api.wait = (seconds: number) => game.wait(seconds).then(() => (born === generation ? undefined : new Promise<void>(() => {})));
     return api;
   };
@@ -298,17 +312,26 @@ async function run(data: GameData) {
     active = objects.filter((o) => o.camera).sort((a, b) => a.camera!.no - b.camera!.no)[0];
     sounds.sync(data.objects, data.files);
     const first = instances.length;
+    ui.setLevel([...(data.globalUi ?? []), ...(level.ui ?? [])]);
     load(level.scripts ?? [], null);
     instances.slice(first).forEach((s) => call(s, "start"));
   };
   await Promise.all(meshes.map((m) => m.userData.ready)); // モデルがそろってから始める
   instances.forEach((s) => call(s, "start"));
+  // カメラのオブジェクトをスクリプトで動かすと、視点も動く
+  const follow = () => {
+    useLens();
+    const eye = active && byId.get(active.id);
+    if (!eye) return;
+    eye.updateWorldMatrix(true, false);
+    eye.matrixWorld.decompose(camera.position, camera.quaternion, new THREE.Vector3());
+  };
   let last: number | undefined;
   // 開発用の引き出し(エディタの再生ウィンドウ)からの操作と、状態の送信
   let paused = false, step = false, watching = false, sent = 0, frames = 0, fps = 0, since = 0;
   const show = (v: unknown) => { try { return JSON.stringify(v) ?? String(v); } catch { return String(v); } };
   addEventListener("message", (e) => {
-    if (e.source !== parent || !e.data?.egmDev) return;
+    if (!fromEditor(e) || !e.data?.egmDev) return;
     const { egmDev, value } = e.data;
     if (egmDev === "watch") watching = !!value;
     if (egmDev === "pause") paused = !paused;
@@ -333,7 +356,11 @@ async function run(data: GameData) {
     last = time;
     report(time);
     // 一時停止中は描くだけ。コマ送りは1フレームだけ進める
-    if (paused && !step && !next) {
+    // UIのレイヤーでの一時停止中も、時間とスクリプトは進めない
+    if ((paused || ui.paused()) && !step && !next) {
+      ui.frame();
+      follow(); // タイトル画面で止めていてもカメラを使う
+      sounds.update(camera, (id) => byId.get(id));
       renderer.render(scene, camera);
       input.endFrame();
       return;
@@ -357,13 +384,8 @@ async function run(data: GameData) {
       instances.slice(first).forEach((s) => call(s, "start"));
     }
     instances.forEach((s) => call(s, "update", advance));
-    // カメラのオブジェクトをスクリプトで動かすと、視点も動く
-    useLens();
-    const eye = active && byId.get(active.id);
-    if (eye) {
-      eye.updateWorldMatrix(true, false);
-      eye.matrixWorld.decompose(camera.position, camera.quaternion, new THREE.Vector3());
-    }
+    ui.frame();
+    follow();
     sounds.update(camera, (id) => byId.get(id));
     renderer.render(scene, camera);
     input.endFrame();
@@ -372,7 +394,7 @@ async function run(data: GameData) {
 
 let started = false;
 addEventListener("message", (e) => {
-  if (e.source !== parent || started || !e.data?.egmData) return;
+  if (!fromEditor(e) || started || !e.data?.egmData) return;
   started = true;
   run(e.data.egmData).catch((error) => send("error", String(error)));
 });

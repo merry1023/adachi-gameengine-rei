@@ -31,10 +31,12 @@ export function generate(workspace: Blockly.Workspace, mark = false) {
   gen.STATEMENT_PREFIX = mark ? "egmBlock = %1;\n" : null;
   gen.init(workspace);
   waiting = workspace.getAllBlocks(false).some((b) => b.type === "egm_wait" && b.isEnabled());
-  const starts: string[] = [], updates: { body: string; again: boolean }[] = [];
+  const starts: string[] = [], updates: { body: string; again: boolean }[] = [], events: [string, string, string][] = [];
   for (const block of workspace.getTopBlocks(true)) {
     if (!block.isEnabled()) continue;
     if (block.type === "egm_start") starts.push(gen.statementToCode(block, "DO"));
+    else if (block.type === "egm_ui_click" || block.type === "egm_ui_input")
+      events.push([block.type === "egm_ui_click" ? "onClick" : "onInput", JSON.stringify(block.getFieldValue("REF")), gen.statementToCode(block, "DO")]);
     else if (block.type === "egm_update") updates.push({ body: gen.statementToCode(block, "DO"), again: block.getFieldValue("AGAIN") === "TRUE" });
     else if (block.type.startsWith("procedures_def")) gen.blockToCode(block); // 関数の定義
   }
@@ -55,7 +57,7 @@ export function generate(workspace: Blockly.Workspace, mark = false) {
   return HEADER + (mark ? `let egmBlock = "";\n` : "") + gen.finish(`${initial}${flags}
 function start(o, g) {
   ${enter} dt = 0; loops = 0;
-${startBody}}
+${events.map(([method, ref, body]) => `  if (${ref}) g.ui.${method}(${ref}, ${waiting ? "async " : ""}() => {\n    loops = 0;\n${body}  });\n`).join("")}${startBody}}
 
 function update(o, g, t) {
   ${enter} dt = t; loops = 0;

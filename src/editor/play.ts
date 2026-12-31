@@ -129,6 +129,7 @@ export function play(win: Window, data: GameData, onClose: () => void, onLog: (t
     }
     if (egm === "ready") { frame.contentWindow!.postMessage({ egmData: data }, "*"); frame.focus(); }
     else if (egm === "drawer") show();
+    else if (egm === "restart") frame.srcdoc = `${frame.srcdoc}`; // 読み直すと最初から
     else if (egm === "log" || egm === "error") {
       list.append(el("li", egm === "error" ? "danger" : "", String(text)));
       onLog(String(text), egm === "error", place);

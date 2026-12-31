@@ -45,7 +45,7 @@ export async function folderState() {
   return (await folder.queryPermission({ mode: "readwrite" })) === "granted" ? "ok" : "denied";
 }
 
-const isText = (f: ProjectFile) => f.kind === "js" || f.kind === "bp" || f.kind === "struct";
+const isText = (f: ProjectFile) => f.kind === "js" || f.kind === "bp" || f.kind === "struct" || f.kind === "ui";
 const safe = (name: string) => name.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").replace(/^\.+$|[. ]+$/g, "_") || "_";
 
 function pathOf(f: ProjectFile, files: ProjectFile[]) {

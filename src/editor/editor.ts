@@ -17,6 +17,8 @@ import { createTextView } from "./textview";
 import { createStructView } from "./structview";
 import { allDocuments, closeWindow, listenAll, openWindow } from "./windows";
 import { structName } from "../core/struct";
+import { uiName } from "../core/ui";
+import { createUiView } from "./uiview";
 import { mediaType, uniqueName, type ProjectFile } from "../core/files";
 import { createSounds, mergeObjects } from "../runtime/shapes";
 import type { AudioInfo } from "../runtime/audio";
@@ -34,7 +36,7 @@ export function createEditor(project: Project) {
   const status = h("span", { role: "status" });
 
   const files = (project.files ??= []);
-  const snapshot = () => JSON.stringify([objects, level.scripts ?? [], project.globalScripts ?? []]);
+  const snapshot = () => JSON.stringify([objects, level.scripts ?? [], project.globalScripts ?? [], level.ui ?? [], project.globalUi ?? []]);
   const record = () => {
     past.push(snapshot());
     if (past.length > 100) past.shift();
@@ -50,6 +52,9 @@ export function createEditor(project: Project) {
   const usage = (id: string) => [
     ...(project.globalScripts?.includes(id) ? ["ゲーム全体"] : []),
     ...project.levels.filter((l) => l.scripts?.includes(id)).map((l) => l.name),
+    ...(project.globalUi?.includes(id) ? ["ゲーム全体のUI"] : []),
+    ...project.levels.filter((l) => l.ui?.includes(id)).map((l) => `${l.name}のUI`),
+    ...files.filter((f) => f.kind === "ui" && f.id !== id && f.code?.includes(id)).map((f) => f.name),
     ...project.levels.flatMap((l) => l.objects.filter(isSceneObject).filter((x) => x.scripts?.includes(id) || x.asset === id || Object.values(x.faces ?? {}).includes(id)).map((x) => x.name)),
   ].join("、") || "なし";
 
@@ -80,7 +85,7 @@ export function createEditor(project: Project) {
     const state = from.pop();
     if (!state) return;
     to.push(snapshot());
-    [objects, level.scripts, project.globalScripts] = JSON.parse(state);
+    [objects, level.scripts, project.globalScripts, level.ui, project.globalUi] = JSON.parse(state);
     save();
     render();
   };
@@ -271,6 +276,13 @@ export function createEditor(project: Project) {
   adder.onchange = () => { if (adder.value === "camera") addCamera(); else if (adder.value === "text") addText(); else add(adder.value as Shape); adder.value = ""; };
 
   /** 付けてあるbpをjsに変換する。失敗した場合は、再生画面のログにエラーを出す */
+  const setUi = (key: "level" | "global", ids: string[]) => {
+    record();
+    if (key === "level") level.ui = ids;
+    else project.globalUi = ids;
+    save();
+    render();
+  };
   const everything = () => project.levels.flatMap((l) => (l === level ? objects : l.objects.filter(isSceneObject)));
   const compiled = async (list: ProjectFile[]) => {
     const attached = new Set([...(project.globalScripts ?? []), ...project.levels.flatMap((l) => l.scripts ?? []), ...everything().flatMap((o) => o.scripts ?? [])]);
@@ -297,8 +309,10 @@ export function createEditor(project: Project) {
     const info: Record<string, AudioInfo> = {};
     // スクリプトがあれば、どの音・画像・動画も使えるように入れておく
     const scripted = !!(project.globalScripts?.length || project.levels.some((l) => l.scripts?.length) || everything().some((o) => o.scripts?.length));
+    // UIが使う画像は、スクリプトがなくても入れる
+    const uiCode = files.filter((f) => f.kind === "ui").map((f) => f.code ?? "").join("");
     try {
-      list = await compiled(files.filter((f) => f.kind === "js" || f.kind === "bp" || f.kind === "struct" || used.has(f.id) ||
+      list = await compiled(files.filter((f) => f.kind === "js" || f.kind === "bp" || f.kind === "struct" || f.kind === "ui" || used.has(f.id) || (f.kind === "asset" && uiCode.includes(f.id)) ||
         (scripted && ["audio", "image", "video"].includes(mediaType(f) ?? "")) || (f.kind === "asset" && folders.has(f.parent))));
       const sound = list.filter((f) => mediaType(f) === "audio" && f.data);
       if (scripted && sound.length) {
@@ -315,7 +329,8 @@ export function createEditor(project: Project) {
     const first = (fromStart && project.levels.find((l) => l.id === project.startLevelId)) || level;
     const objectsOf = (l: typeof level) => (l === level ? objects : cleanMasters(l.objects.filter(isSceneObject)));
     stopPlay = play(win, structuredClone({ objects: objectsOf(first), files: list, levelId: first.id,
-      levels: project.levels.map((l) => ({ id: l.id, name: l.name, scripts: l.scripts, objects: objectsOf(l) })), audioInfo: info,
+      levels: project.levels.map((l) => ({ id: l.id, name: l.name, scripts: l.scripts, ui: l.ui, objects: objectsOf(l) })), audioInfo: info,
+      screen: project.screen, ui: first.ui ?? [], globalUi: project.globalUi ?? [],
       levelScripts: first.scripts ?? [], lastOrder: project.lastOrder, globalScripts: project.globalScripts ?? [] }),
       () => sounds.setPaused(!!current && !detached.has("scene")), (text, error, place) => content.log(text, error, place), showLog);
   };
@@ -383,6 +398,23 @@ export function createEditor(project: Project) {
     levelSelect.value = level.id;
   };
 
+  let overlayId = "", gameView = false;
+  const applyOverlay = () => {
+    const file = files.find((f) => f.id === overlayId && f.kind === "ui");
+    if (!file) overlayId = "";
+    viewport.setOverlay(file, files, project.screen, gameView);
+  };
+  function uiControls() {
+    const uis = files.filter((f) => f.kind === "ui");
+    if (!uis.length) return [];
+    const select = h("select", { ariaLabel: "UIを重ねて表示" }, h("option", { value: "" }, "UI表示なし"),
+      ...uis.map((f) => h("option", { value: f.id }, `UI: ${uiName(f)}`)));
+    select.value = overlayId;
+    select.onchange = () => { overlayId = select.value; applyOverlay(); };
+    const camera = button("ゲームカメラで見る", () => { gameView = !gameView; applyOverlay(); renderToolbar(); });
+    camera.ariaPressed = String(gameView);
+    return [select, camera];
+  }
   function renderToolbar() {
     const edit = viewport.editing ? [
       ...(Object.entries(ELEMENTS) as [ElementKind, string][]).map(([k, label]) => {
@@ -393,18 +425,23 @@ export function createEditor(project: Project) {
       button("押し出し", viewport.extrude), button("編集を終了", viewport.stopEdit, "primary"),
     ] : [];
     toolbar.replaceChildren(...([["translate", "移動"], ["rotate", "回転"], ["scale", "拡大"]] as [Mode, string][])
-      .map(([m, label]) => button(label + "ハンドル", () => viewport.setMode(m))), ...edit, status);
+      .map(([m, label]) => button(label + "ハンドル", () => viewport.setMode(m))), ...edit, ...uiControls(), status);
   }
   const list = h("ul");
   const inspector = h("aside");
 
+  const panels = () => (current ? open.get(current)?.panels : undefined);
   function renderInspector() {
+    const ui = panels();
+    if (ui) return inspector.replaceChildren(ui.props);
     const many = chosen();
     if (viewport.editing) return inspector.replaceChildren(h("h3", {}, "ポリゴン編集中"),
       h("p", {}, "面・辺・頂点を選んで、G/R/S やハンドルで変形します。E で押し出します。"), button("編集を終了", viewport.stopEdit));
     if (!many.length) return inspector.replaceChildren(h("p", {}, "オブジェクトを選ぶと、ここで編集できます。"),
       attachBox(`レベル「${level.name}」`, level.scripts ?? [], files, (ids) => setShared("level", ids)),
-      attachBox("ゲーム全体", project.globalScripts ?? [], files, (ids) => setShared("global", ids)));
+      attachBox("ゲーム全体", project.globalScripts ?? [], files, (ids) => setShared("global", ids)),
+      attachBox(`レベル「${level.name}」のUI`, level.ui ?? [], files, (ids) => setUi("level", ids), ["ui"]),
+      attachBox("ゲーム全体のUI", project.globalUi ?? [], files, (ids) => setUi("global", ids), ["ui"]));
     const actions = h("div", { className: "row" }, button("複製", duplicate), ...(many.some((o) => o.master) ? [button("解雇", dismiss)] : []), button("削除", remove, "danger"));
     if (many.length > 1) {
       const join = button("1つに結合", merge);
@@ -501,6 +538,7 @@ export function createEditor(project: Project) {
     viewport.sync(objects, selected, files);
     sounds.sync(objects, files);
     renderList();
+    applyOverlay();
     renderToolbar();
     renderInspector();
   }
@@ -509,7 +547,7 @@ export function createEditor(project: Project) {
   const tabs = h("div", { className: "tabs" });
   const scenePane = h("div", { className: "pane" }, toolbar, viewport.element);
   const codePane = h("div", { className: "pane", hidden: true });
-  interface View { element: HTMLElement; focus(): void; destroy(): void; hide?(): void; show?(): void; reveal?(place: { line?: number; block?: string }): void; unsaved?(): boolean }
+  interface View { panels?: { list: HTMLElement; props: HTMLElement }; element: HTMLElement; focus(): void; destroy(): void; hide?(): void; show?(): void; reveal?(place: { line?: number; block?: string }): void; unsaved?(): boolean }
   const open = new Map<string, View>();
   let current: string | undefined;
   const show = (id?: string) => {
@@ -518,6 +556,7 @@ export function createEditor(project: Project) {
     sounds.setPaused(!inScene);
     if (!inScene) viewport.stopEdit();
     scenePane.hidden = !inScene;
+    if (inScene) { applyOverlay(); renderToolbar(); }
     placeholder.hidden = !!id || !detached.has("scene");
     codePane.hidden = !id;
     for (const [key, view] of open) {
@@ -526,6 +565,9 @@ export function createEditor(project: Project) {
       else view.show?.();
     }
     renderTabs();
+    const ui = panels();
+    nav.replaceChildren(...(ui ? [ui.list] : [levelBar, adder, list]));
+    renderInspector();
     if (id) open.get(id)!.focus();
   };
   const close = async (id: string, force = false) => {
@@ -579,7 +621,7 @@ export function createEditor(project: Project) {
         structs: files.filter((x) => x.kind === "struct"),
         sounds: files.filter((x) => mediaType(x) === "audio").map((x) => x.name),
         media: files.filter((x) => mediaType(x) === "image" || mediaType(x) === "video").map((x) => x.name),
-      }));
+      }), () => files);
     }).catch(() => element.replaceChildren(h("p", { className: "note" }, "読み込めませんでした。ページを再読み込みしてください。")));
     return {
       element,
@@ -625,10 +667,11 @@ export function createEditor(project: Project) {
   });
   const openFile = (f: ProjectFile) => {
     const media = mediaType(f);
-    if (f.kind !== "js" && f.kind !== "bp" && f.kind !== "struct" && !(media && f.data !== undefined)) return;
+    if (f.kind !== "js" && f.kind !== "bp" && f.kind !== "struct" && f.kind !== "ui" && !(media && f.data !== undefined)) return;
     if (!open.has(f.id)) {
       const changed = () => { save(); content.render(); };
       const view: View = f.kind === "bp" ? bpView(f)
+        : f.kind === "ui" ? createUiView(f, { files: () => files, screen: () => project.screen, save })
         : f.kind === "struct" ? createStructView(f, () => files, changed)
         : media === "text" ? createTextView(f, changed)
         : media === "model" ? modelView(f)
@@ -750,7 +793,7 @@ export function createEditor(project: Project) {
     ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索(Ctrl+P)", search], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["元に戻す", () => travel(past, future)], ["やり直し", () => travel(future, past)],
       ["複製", selected.length && !viewport.editing ? duplicate : undefined], ["削除", selected.length && !viewport.editing ? remove : undefined]]],
     ["常識改変", () => [["常識改変を開く", async () => { if (await updateProjectSettings(project)) { document.querySelector("h1")!.textContent = project.name; backup(); } }]]],
-    ["UI", () => [["UIエディタ(準備中)"]]],
+    ["UI", () => [["新しいUIファイル", () => { content.element.hidden = false; element.classList.remove("no-content"); content.createUi(); }]]],
     ["ウィンドウレイアウト", () => [shown("オブジェクト一覧", nav, "nav"), shown("インスペクタ", inspector, "aside"),
       shown("コンテンツ", content.element, "content"),
       ...(Object.keys(PANELS) as PanelKey[]).map(windowItem),
