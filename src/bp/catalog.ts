@@ -1,5 +1,6 @@
 // 追加メニューの中身。categoryは何段でも入れ子にできる
 import { randomGreeting } from "../core/greetings";
+import { RICKROLL_URL } from "../core/recommended";
 import * as Blockly from "blockly/core";
 import type { ProjectFile } from "../core/files";
 import { parseStruct, structName } from "../core/struct";
@@ -205,6 +206,10 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
         item("ゲーム変数を増やす", "egm_change_shared", { inputs: { NAME: str("score"), VALUE: num(1) } }),
         item("ゲーム変数の値", "egm_get_shared", { inputs: { NAME: str("score") } }))),
     { label: "関数", children: functions },
+    folder("便利機能", folder("エンジン開発者のおすすめ",
+      item("リックロール", "egm_rickroll", { inputs: { URL: str(RICKROLL_URL) } }),
+      item("これは「試練」だ", "egm_trial"),
+      item("阿部寛のホームページ", "egm_abe"))),
     folder("ログ", item("ログを出す。", "egm_log", { inputs: { TEXT: str(randomGreeting()) } }),
       item("ログ米を流す。", "egm_flow_log", { inputs: { TEXT: str("草") } })),
   ];

@@ -1,6 +1,7 @@
 // 再生は独立したウィンドウで行う。開発用の引き出しは Ctrl+Shiftを押したまま D→E→V で出す
 import type { ErrorPlace, GameData } from "../runtime/player";
 import { createDevKey } from "../runtime/input";
+import { createRecommended } from "./recommended";
 import { closeWindow, openWindow } from "./windows";
 
 const SIDES = { right: "右", left: "左", top: "上", bottom: "下" };
@@ -116,6 +117,7 @@ export function play(win: Window, data: GameData, onClose: () => void, onLog: (t
     else keyboard?.unlock();
   });
 
+  const recommended = createRecommended(win, () => frame.focus());
   win.addEventListener("message", (e) => {
     if (e.source !== frame.contentWindow) return;
     const { egm, text, place, state } = e.data ?? {};
@@ -136,6 +138,7 @@ export function play(win: Window, data: GameData, onClose: () => void, onLog: (t
     }
     if (egm === "ready") { frame.contentWindow!.postMessage({ egmData: data }, "*"); frame.focus(); }
     else if (egm === "drawer") show();
+    else if (egm === "rickroll" || egm === "trial" || egm === "abe") recommended(egm, String(text));
     else if (egm === "restart") frame.srcdoc = `${frame.srcdoc}`; // 読み直すと最初から
     else if (egm === "log" || egm === "error") {
       list.append(el("li", egm === "error" ? "danger" : "", String(text)));
