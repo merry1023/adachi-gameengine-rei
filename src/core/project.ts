@@ -2,7 +2,7 @@ import { createObject } from "./scene";
 
 import type { ProjectFile } from "./files";
 
-export interface Level { id: string; name: string; objects: unknown[]; scripts?: string[]; ui?: string[] }
+export interface Level { id: string; name: string; objects: unknown[]; scripts?: string[]; ui?: string[]; memo?: string }
 
 /** 打ち止め(ラストオーダー)の選択肢と初期値 */
 export const LAST_ORDERS = [100, 1000, 2000, 5000, 10000, 20001];
@@ -21,6 +21,7 @@ export interface Project {
   globalUi?: string[];
   lastOrder?: number; // 打ち止め: 再生中のオブジェクト数の上限
   updatedAt: number;
+  memo?: string; // 制作メモ(ゲームには表示しない)
 }
 
 export function createProject(name: string): Project {

@@ -28,6 +28,7 @@ function loadKeys(): Record<Action, string> {
 export type Mode = "translate" | "rotate" | "scale";
 export type Transform = { id: string; position: Vec3; rotation: Vec3; scale: Vec3 };
 interface Events {
+  pickable(id: string): boolean; // 種類による選択制限
   onPick(id: string | undefined, additive: boolean): void;
   onBox(ids: string[], additive: boolean): void;
   onTransform(changes: Transform[]): void;
@@ -172,14 +173,20 @@ export function createViewport(events: Events) {
   const objectAt = (e: { clientX: number; clientY: number }) => {
     const ray = new THREE.Raycaster();
     ray.setFromCamera(ndc(e), camera);
-    let hit: THREE.Object3D | null | undefined = ray.intersectObjects([...meshes.values()], true)[0]?.object;
-    while (hit && meshes.get(hit.name) !== hit) hit = hit.parent;
-    return hit?.name;
+    // 非表示や選択対象外のものは通り抜けて、後ろのものを選ぶ
+    for (const { object } of ray.intersectObjects([...meshes.values()], true)) {
+      let hit: THREE.Object3D | null = object;
+      while (hit && meshes.get(hit.name) !== hit) hit = hit.parent;
+      if (hit && shownObject(hit) && events.pickable(hit.name)) return hit.name;
+    }
   };
+  /** 非表示のmasterに付いているmaidも、見えない扱い */
+  const shownObject = (m: THREE.Object3D): boolean => m.visible && (!m.parent || shownObject(m.parent));
   /** 中心か角が四角の中にあるオブジェクト */
   const objectsIn = (inside: (x: number, y: number) => boolean) => {
     const r = canvas.getBoundingClientRect();
     return [...meshes].filter(([, m]) => {
+      if (!shownObject(m)) return false;
       m.updateMatrixWorld(true);
       const points = [new THREE.Vector3().setFromMatrixPosition(m.matrixWorld)];
       const p = m.geometry.getAttribute("position");
@@ -611,7 +618,7 @@ export function createViewport(events: Events) {
     extrude: doExtrude,
     get editing() { return editId; },
     get elementKind() { return poly.kind; },
-    sync(next: SceneObject[], nextSelected: string[], nextFiles: ProjectFile[]) {
+    sync(next: SceneObject[], nextSelected: string[], nextFiles: ProjectFile[], concealed: ReadonlySet<string> = new Set()) {
       finish(false);
       objects = next;
       selected = nextSelected;
@@ -621,7 +628,8 @@ export function createViewport(events: Events) {
         let m = meshes.get(o.id);
         if (!m) { m = createMesh(); meshes.set(o.id, m); scene.add(m); }
         if (o.id !== editId) applyObject(m, o, files, true);
-        m.userData.locked = o.locked;
+        m.visible = !concealed.has(o.id);
+        m.userData.locked = o.locked || !m.visible; // 見えないものは動かさない
       }
       for (const o of objects) {
         const m = meshes.get(o.id)!, parent = (o.master && meshes.get(o.master)) || scene;
@@ -629,7 +637,7 @@ export function createViewport(events: Events) {
       }
       scene.updateMatrixWorld();
       const edited = editId ? objects.find((o) => o.id === editId) : undefined;
-      if (editId && (!edited || edited.locked || selected.length !== 1 || selected[0] !== editId)) return stopEdit();
+      if (editId && (!edited || edited.locked || concealed.has(editId) || selected.length !== 1 || selected[0] !== editId)) return stopEdit();
       if (edited) {
         const mesh = meshes.get(edited.id)!;
         // 自分の確定以外で形が変わった(元に戻すなど)ときは選択を解除する
