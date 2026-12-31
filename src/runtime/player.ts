@@ -1,3 +1,4 @@
+import { createObject, nextCameraNo, SHAPES, type Shape } from "../core/scene";
 // サンドボックスiframe内で動くゲーム本体(書き出しでも使う予定)
 import { createInput } from "./input";
 import * as THREE from "three";
@@ -85,14 +86,16 @@ async function run(data: GameData) {
   const sounds = createSounds();
   sounds.sync(data.objects, data.files);
   const byId = new Map(data.objects.map((o, i) => [o.id, meshes[i]]));
+  const sources = new Map<THREE.Object3D, SceneObject>();
   // インスペクタの項目をスクリプトから読み書きできるようにする
-  data.objects.forEach((o, i) => {
-    const mesh = meshes[i];
+  const register = (o: SceneObject, mesh: (typeof meshes)[number]) => {
+    sources.set(mesh, o);
     const prop = <T>(key: string, get: () => T, set: (v: T) => void) => Object.defineProperty(mesh, key, { get, set });
     Object.defineProperty(mesh, "master", { get: () => (mesh.parent?.userData.isObject ? mesh.parent : null) });
     Object.defineProperty(mesh, "maid", { get: () => mesh.children.filter((c) => c.userData.isObject) });
     prop("color", () => o.color, (v: string) => {
       o.color = String(v);
+      mesh.userData.recolored = true;
       for (const m of [mesh.material].flat() as THREE.MeshStandardMaterial[]) {
         m.vertexColors = false;
         m.color?.set(o.color);
@@ -112,7 +115,65 @@ async function run(data: GameData) {
       prop("size", () => lens.size, (v: number) => { lens.size = number(v, 0.1, 1000, lens.size); });
       prop("ortho", () => lens.ortho, (v: boolean) => { lens.ortho = !!v; });
     }
-  });
+  };
+  data.objects.forEach((o, i) => register(o, meshes[i]));
+
+  // 再生中の生成と削除。増えすぎて固まらないように上限を付ける
+  const LIMIT = 2000;
+  let born: (typeof meshes)[number][] = []; // 次のフレームでスクリプトを始める
+  const add = (o: SceneObject, parent: THREE.Object3D) => {
+    if (data.objects.length >= LIMIT) throw new Error(`オブジェクトは${LIMIT}個までです`);
+    const mesh = createMesh() as (typeof meshes)[number];
+    applyObject(mesh, o, data.files);
+    mesh.name = o.name;
+    parent.add(mesh);
+    data.objects.push(o);
+    byId.set(o.id, mesh);
+    register(o, mesh);
+    born.push(mesh);
+    return mesh;
+  };
+  const sourceOf = (obj: THREE.Object3D) => {
+    const o = sources.get(obj);
+    if (!o) throw new Error("対象のオブジェクトがありません");
+    return o;
+  };
+  /** maidも一緒に複製する */
+  const clone = (obj: THREE.Object3D, parent: THREE.Object3D): THREE.Object3D => {
+    const source = sourceOf(obj);
+    const maids = obj.children.filter((c) => sources.has(c));
+    const camera = source.camera && { ...source.camera, no: nextCameraNo(data.objects) };
+    const mesh = add({ ...source, id: crypto.randomUUID(), name: obj.name, camera }, parent);
+    mesh.position.copy(obj.position);
+    mesh.quaternion.copy(obj.quaternion);
+    mesh.scale.copy(obj.scale);
+    mesh.visible = obj.visible;
+    if (obj.userData.recolored) (mesh as unknown as { color: string }).color = source.color;
+    maids.forEach((maid) => clone(maid, mesh));
+    return mesh;
+  };
+  const destroy = (obj: THREE.Object3D) => {
+    if (!sources.has(obj)) return; // 削除済みなら何もしない
+    obj.children.filter((c) => sources.has(c)).forEach(destroy);
+    const o = sources.get(obj)!;
+    sources.delete(obj);
+    obj.removeFromParent();
+    byId.delete(o.id);
+    data.objects.splice(data.objects.indexOf(o), 1);
+    obj.traverse((c) => {
+      const part = c as THREE.Mesh;
+      part.geometry?.dispose();
+      for (const m of [part.material ?? []].flat()) m.dispose();
+    });
+    born = born.filter((m) => m !== obj);
+    instances = instances.filter((s) => {
+      if (s.obj !== obj) return true;
+      s.start = s.update = undefined;
+      return false;
+    });
+    if (active === o) active = data.objects.filter((x) => x.camera).sort((a, b) => a.camera!.no - b.camera!.no)[0];
+    if (o.type === "sound") sounds.sync(data.objects, data.files);
+  };
   let elapsed = 0;
   let timers: { at: number; resolve(): void }[] = [];
   const game = {
@@ -129,6 +190,22 @@ async function run(data: GameData) {
       fullscreen: () => document.documentElement.requestFullscreen().then(() => true, () => false),
     },
     find: (name: string) => scene.getObjectByName(name),
+    /** 複製する。付いているスクリプトも次のフレームから動く */
+    clone(obj: THREE.Object3D) {
+      sourceOf(obj);
+      const copy = clone(obj, obj.parent ?? scene);
+      sounds.sync(data.objects, data.files);
+      return copy;
+    },
+    /** 基本図形を作る */
+    create(shape: Shape, x = 0, y = 0, z = 0) {
+      if (!Object.hasOwn(SHAPES, shape)) throw new Error(`図形「${shape}」はありません`);
+      return add({ ...createObject(shape), position: [Number(x), Number(y), Number(z)] }, scene);
+    },
+    destroy(obj: THREE.Object3D) {
+      if (!obj) throw new Error("対象のオブジェクトがありません");
+      destroy(obj);
+    },
     /** 2つの間の距離。オブジェクトでもベクトルでも指定できる */
     distance: (a: Point, b: Point) => worldOf(a).distanceTo(worldOf(b)),
     /** 対象の方を向く。カメラは写す方向を対象へ向ける */
@@ -151,7 +228,7 @@ async function run(data: GameData) {
     },
   };
 
-  const instances: Instance[] = [];
+  let instances: Instance[] = [];
   const load = (ids: string[], obj: THREE.Mesh | null) => {
     for (const id of ids) {
       const file = data.files.find((f) => f.id === id && f.kind === "js");
@@ -194,6 +271,13 @@ async function run(data: GameData) {
     const due = timers.filter((t) => t.at <= elapsed);
     timers = timers.filter((t) => t.at > elapsed);
     due.forEach((t) => t.resolve());
+    const fresh = born;
+    born = [];
+    if (fresh.length) {
+      const first = instances.length;
+      fresh.forEach((mesh) => load(sources.get(mesh)?.scripts ?? [], mesh));
+      instances.slice(first).forEach((s) => call(s, "start"));
+    }
     instances.forEach((s) => call(s, "update", dt));
     // カメラのオブジェクトをスクリプトで動かすと、視点も動く
     useLens();
