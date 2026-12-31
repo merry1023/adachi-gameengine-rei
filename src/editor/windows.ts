@@ -16,6 +16,9 @@ export function listenAll<K extends keyof WindowEventMap>(type: K, fn: (e: Windo
   };
 }
 
+/** 本体と、別ウィンドウに分けた分の画面 */
+export const allDocuments = () => [...windows].filter((w) => !w.closed).map((w) => w.document);
+
 /** 最後に操作したウィンドウ(ダイアログを出す先) */
 export const activeDocument = () => (active.defaultView && !active.defaultView.closed ? active : document);
 for (const type of ["pointerdown", "keydown", "contextmenu"] as const)

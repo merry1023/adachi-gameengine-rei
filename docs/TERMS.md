@@ -45,3 +45,57 @@
 | 再生 | エディタ内でゲームを動かすこと |
 | 同期用ローカルフォルダ | 端末内でプロジェクトを同期するフォルダ(Chrome / Edge) |
 | 人造物体(未実装) | 使い回せるオブジェクトのひな型(一般にいうプレハブ)。場に置いたものは「人造物体1号(オブジェクト名)」「人造物体2号(オブジェクト名)」のように番号が付く。番号は種類ごとに数える |
+
+## スクリプトから使えるインスペクタの項目
+| 項目 | js | 対象 |
+|---|---|---|
+| 名前・表示 | `obj.name` / `obj.visible` | すべて |
+| 位置・回転(ラジアン)・拡大率 | `obj.position` / `obj.rotation` / `obj.scale` | すべて |
+| 色 | `obj.color`("#ff0000"の形) | すべて(3Dモデルと音は見た目が変わらない) |
+| ミュート・距離で音量を変える | `obj.muted` / `obj.falloff` | 音 |
+| 視野角・平行投影・映る縦の長さ | `obj.fov` / `obj.ortho` / `obj.size` | カメラ |
+| カメラ番号(読むだけ) | `obj.cameraNo` | カメラ |
+| カメラの切り替え | `game.camera.use(番号か名前)` / `game.camera.current` | |
+| 文字の内容・フォントサイズ | `obj.text` / `obj.fontSize` | テキスト |
+| 背景色・背景の表示・太字 | `obj.background` / `obj.showBackground` / `obj.bold` | テキスト |
+| 文字揃え・フォント | `obj.align` / `obj.font` | テキスト |
+| 面の画像・動画 | `game.media.show(obj, 名前, 面)` など | 基本図形 |
+| 音量(0〜100) | `game.audio.volume(種類, 値)` | |
+
+## 画面・ブロックで使っている呼び名
+| 用語 | 意味 | コード上の名前 |
+|---|---|---|
+| 常識改変 | プロジェクト設定を変更する操作 | `updateProjectSettings` |
+| 白井ブロック | 座標を直接変更するブロック | `egm_set_position` |
+| 一方通行(アクセラレータ) | ベクトル操作の機能 | `egm_vec` / `egm_vec_get` |
+| ログを出す。 | 通常ログの出力。スクリプトでは `game.log` | `egm_log` |
+| ㍍⊃ | 距離の表示単位(内部はメートル) | - |
+
+| 用語 | 意味 | コード上の名前 |
+|---|---|---|
+| ログ米を流す。 | ゲーム画面を右から左へ流れるログ | `game.flowLog` / `egm_flow_log` |
+| 幻想殺し(イマジンブレイカー) | 表示中のチェックボックスの一括OFF | - |
+
+## 親子関係
+| 用語 | 意味 | コード上の名前 |
+|---|---|---|
+| master(ご主人さま) | 親オブジェクト | `master` / `obj.master` |
+| maid(メイド) | 子オブジェクト。一覧では長女・次女・三女…と並ぶ | `obj.maid`(直接の子の配列) |
+| 孕めオラァ！ | maidに子を増やす(孫ができる)。起きることは「ご懐妊」 | - |
+| 解雇 | 親子関係の解除。見た目の位置・回転・大きさは保つ | - |
+
+確認ダイアログは「～しても大丈夫か。」と聞き、ボタンは「大丈夫だ、問題ない。」「大問題だ。」にする。
+
+## 入力と画面(js)
+| 内容 | js |
+|---|---|
+| キーを押した・離した瞬間 | `game.input.isPressed("Space")` / `game.input.isReleased("Space")` |
+| マウスボタン(0左・1中央・2右) | `game.input.isDown("Mouse0")`(`isPressed`・`isReleased`も同じ) |
+| マウスの位置・移動量・ホイール | `game.input.mouse.x / y / nx / ny / dx / dy / wheel / inside` |
+| 画面の大きさ・全画面 | `game.screen.width / height / fullscreen()` |
+
+## 距離と向き(js)
+| 内容 | js |
+|---|---|
+| 2つの間の距離 | `game.distance(a, b)`(オブジェクトかベクトル) |
+| 対象の方を向く | `game.lookAt(obj, target)` |

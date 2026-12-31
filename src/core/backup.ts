@@ -1,4 +1,5 @@
 // 指定したローカルフォルダとの同期と読み込み(File System Access API: Chrome / Edge)
+import { confirmDialog, h } from "../editor/dom";
 import { parseProject, type Project } from "./project";
 import type { ProjectFile } from "./files";
 
@@ -148,7 +149,8 @@ async function sync(p: Project) {
     deletes.push(path);
   }
   const overwrite = !conflicts.length ||
-    confirm(`フォルダ側で次のファイルが変更されています。\n${conflicts.join("\n")}\n\nOK: エディタの内容を反映する / キャンセル: フォルダ側を残す`);
+    await confirmDialog("フォルダ側の変更を、エディタの内容で上書きしても大丈夫か。",
+      h("p", {}, `変更されているファイル: ${conflicts.join(", ")}`), h("p", {}, "「大問題だ。」を選ぶと、フォルダ側を残します。"));
   const keep = new Set(overwrite ? [] : conflicts);
 
   // 先に消す(大文字小文字を区別しない環境で、改名後のファイルを消さないように)
@@ -237,7 +239,8 @@ export async function openFromFolder(browser: Project): Promise<Project | undefi
   if (!root) return undefined;
   // ブラウザ側にフォルダへ反映していない変更がある場合は、どちらを使うか聞く
   if (manifest && browser.updatedAt > manifest.syncedAt &&
-    !confirm("ブラウザ側に、フォルダへ未反映の変更があります。\n\nOK: フォルダから読み込む / キャンセル: ブラウザの内容を使う")) return undefined;
+    !(await confirmDialog("フォルダから読み込んでも大丈夫か。",
+      h("p", {}, "ブラウザ側に、フォルダへ未反映の変更があります。「大問題だ。」を選ぶと、ブラウザの内容を使います。")))) return undefined;
   const found = await read(root, browser);
   if (!found) return undefined;
   if (found.missing.length) alert(`フォルダにないファイルは、ブラウザの内容を使います: ${found.missing.join(", ")}`);

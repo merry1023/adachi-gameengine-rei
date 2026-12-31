@@ -37,11 +37,6 @@ export function createGameApi(files: ProjectFile[], info: Record<string, AudioIn
     if (!o) throw new Error("対象のオブジェクトがありません");
     return o;
   };
-  const only = (obj: THREE.Object3D, type: SceneObject["type"], label: string) => {
-    const o = state(obj);
-    if (o.type !== type) throw new Error(`「${obj.name}」は${label}ではありません`);
-    return o;
-  };
   const volumeOf = (mesh: THREE.Object3D) => {
     const v = videoState(mesh);
     v.volume = videoVolume * (mesh.userData.ownVolume ?? 1);
@@ -51,7 +46,6 @@ export function createGameApi(files: ProjectFile[], info: Record<string, AudioIn
     applyAppearance(obj as THREE.Mesh, state(obj), files);
     volumeOf(obj);
   };
-  const resyncSounds = () => sounds.sync(meshes.map(state), files);
 
   // 自動再生が止められた動画は、次の操作で音を戻して再生する
   const resume = () => meshes.forEach((m) => videosOf(m).forEach((el) => {
@@ -124,7 +118,45 @@ export function createGameApi(files: ProjectFile[], info: Record<string, AudioIn
     loop(obj: THREE.Object3D, on: unknown) { state(obj).videoLoop = bool(on); refresh(obj); },
   };
 
+  const choose = <T extends string>(options: Record<T, string>, value: unknown, label: string) => {
+    const key = (Object.keys(options) as T[]).find((k) => k === value || options[k] === value);
+    if (!key) throw new Error(`${label}の指定が違います: ${value}`);
+    return key;
+  };
+  /** 色とテキストの項目を、obj.color などで読み書きできるようにする */
+  const bind = (mesh: THREE.Mesh) => {
+    const o = state(mesh);
+    const prop = <T>(key: string, get: () => T, set: (v: T) => void) =>
+      Object.defineProperty(mesh, key, { get, set, configurable: true });
+    prop("color", () => o.text?.color ?? o.color, (v: unknown) => {
+      const next = color(v);
+      if (next === (o.text?.color ?? o.color) && !o.geometry?.c) return;
+      if (o.text) o.text = { ...o.text, color: next };
+      else o.color = next;
+      // 結合で付いた面ごとの色は消して、全体をその色にする
+      if (o.geometry?.c) o.geometry = { v: o.geometry.v, f: o.geometry.f };
+      refresh(mesh);
+    });
+    if (o.type !== "text") return;
+    const text = <K extends keyof TextData>(name: string, key: K, parse: (v: unknown) => TextData[K]) =>
+      prop(name, () => o.text![key], (v: unknown) => {
+        const next = parse(v);
+        // 毎フレーム代入されても、変わらなければ作り直さない
+        if (next === o.text![key]) return;
+        o.text = { ...o.text!, [key]: next };
+        refresh(mesh);
+      });
+    text("text", "content", String);
+    text("fontSize", "size", (v) => number(v, 1, 500));
+    text("background", "background", color);
+    text("showBackground", "showBackground", bool);
+    text("bold", "bold", bool);
+    text("align", "align", (v) => choose(ALIGNS, v, "文字揃え"));
+    text("font", "font", (v) => choose(FONTS, v, "フォント"));
+  };
+
   return {
+    bind,
     audio: {
       ...audio,
       /** 種類ごとの音量(0〜100)。allは全部まとめて */
@@ -139,47 +171,5 @@ export function createGameApi(files: ProjectFile[], info: Record<string, AudioIn
       },
     },
     media,
-    setColor(obj: THREE.Object3D, value: unknown) {
-      const o = state(obj), next = color(value);
-      if (o.type === "text") o.text = { ...o.text!, color: next };
-      else o.color = next;
-      // 結合で付いた面ごとの色は消して、全体をその色にする
-      if (o.geometry?.c) o.geometry = { v: o.geometry.v, f: o.geometry.f };
-      refresh(obj);
-    },
-    getColor(obj: THREE.Object3D) { const o = state(obj); return o.text?.color ?? o.color; },
-    setText(obj: THREE.Object3D, change: Partial<TextData>) {
-      const o = only(obj, "text", "テキスト");
-      const next = { ...o.text! };
-      if (change.content !== undefined) next.content = String(change.content);
-      if (change.size !== undefined) next.size = number(change.size, 1, 500);
-      if (change.color !== undefined) next.color = color(change.color);
-      if (change.background !== undefined) next.background = color(change.background);
-      if (change.showBackground !== undefined) next.showBackground = bool(change.showBackground);
-      if (change.bold !== undefined) next.bold = bool(change.bold);
-      if (change.align !== undefined && Object.hasOwn(ALIGNS, change.align)) next.align = change.align;
-      if (change.font !== undefined && Object.hasOwn(FONTS, change.font)) next.font = change.font;
-      // 毎フレーム呼ばれても、変わらなければ作り直さない
-      if (JSON.stringify(next) === JSON.stringify(o.text)) return;
-      o.text = next;
-      refresh(obj);
-    },
-    getText: (obj: THREE.Object3D): TextData => ({ ...only(obj, "text", "テキスト").text! }),
-    setSound(obj: THREE.Object3D, change: { muted?: unknown; falloff?: unknown }) {
-      const o = only(obj, "sound", "音");
-      if (change.muted !== undefined) o.muted = bool(change.muted);
-      if (change.falloff !== undefined) o.falloff = bool(change.falloff);
-      resyncSounds();
-    },
-    getSound(obj: THREE.Object3D) { const o = only(obj, "sound", "音"); return { muted: !!o.muted, falloff: !!o.falloff }; },
-    setCamera(obj: THREE.Object3D, change: { ortho?: unknown; fov?: unknown; size?: unknown }) {
-      const o = only(obj, "camera", "カメラ");
-      const next = { ...o.camera! };
-      if (change.ortho !== undefined) next.ortho = bool(change.ortho);
-      if (change.fov !== undefined) next.fov = number(change.fov, 1, 179);
-      if (change.size !== undefined) next.size = number(change.size, 0.1, 1000);
-      o.camera = next;
-    },
-    getCamera: (obj: THREE.Object3D) => ({ ...only(obj, "camera", "カメラ").camera! }),
   };
 }

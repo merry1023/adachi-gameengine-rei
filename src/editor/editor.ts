@@ -1,11 +1,12 @@
 import { createCamera, createObject, createText, nextCameraNo, isSceneObject, isShape, SHAPES, type SceneObject, type Shape, type Vec3 } from "../core/scene";
+import { ancestors, canBeMaster, cleanMasters, daughter, setMaster, withMaids } from "../core/hierarchy";
 import { faceFields, textFields } from "./fields";
 import type { Project } from "../core/project";
 import { saveProject } from "../core/storage";
 import { attachBox } from "./attach";
 import { createCodeView } from "./code";
 import { createMenubar, type MenuItem } from "./menubar";
-import { projectSettings } from "./settings";
+import { updateProjectSettings } from "./settings";
 import { codeStyleSettings } from "./codestyle";
 import { restoreDialog } from "./restore";
 import { openSearch } from "./search";
@@ -14,20 +15,20 @@ import { createPreview } from "./preview";
 import { createSplitters } from "./splitter";
 import { createTextView } from "./textview";
 import { createStructView } from "./structview";
-import { closeWindow, listenAll, openWindow } from "./windows";
+import { allDocuments, closeWindow, listenAll, openWindow } from "./windows";
 import { structName } from "../core/struct";
 import { mediaType, uniqueName, type ProjectFile } from "../core/files";
 import { createSounds, mergeObjects } from "../runtime/shapes";
 import type { AudioInfo } from "../runtime/audio";
 import { allowFolder, chooseFolder, clearFolder, flushBackup, getSource, scheduleBackup, setSource, supported } from "../core/backup";
 import { ELEMENTS, type ElementKind } from "./polyedit";
-import { button, createPopup, dialog, h } from "./dom";
+import { button, confirmDialog, createPopup, dialog, h } from "./dom";
 import { play } from "./play";
 import { createViewport, type Mode } from "./viewport";
 
 export function createEditor(project: Project) {
   const level = project.levels.find((l) => l.id === project.startLevelId)!;
-  let objects = level.objects.filter(isSceneObject);
+  let objects = cleanMasters(level.objects.filter(isSceneObject));
   let selected: string[] = [];
   const past: string[] = [], future: string[] = [];
   const status = h("span", { role: "status" });
@@ -115,14 +116,23 @@ export function createEditor(project: Project) {
     const o = numbered(createText());
     commit([...objects, o], [o.id]);
   };
-  const remove = () => selected.length && commit(objects.filter((o) => !selected.includes(o.id)), []);
+  /** maidも一緒に削除する */
+  const remove = () => {
+    if (!selected.length) return;
+    const ids = withMaids(objects, selected);
+    commit(objects.filter((o) => !ids.includes(o.id)), []);
+  };
   const duplicate = () => {
     const groups = new Map<string, string>();
-    const copies = chosen().map((src) => {
+    const all = withMaids(objects, selected); // maidも一緒に複製する
+    const ids = new Map(all.map((id) => [id, crypto.randomUUID()]));
+    const copies = objects.filter((o) => ids.has(o.id)).map((src) => {
       const copy = structuredClone(src);
-      copy.id = crypto.randomUUID();
+      copy.id = ids.get(src.id)!;
       copy.name += " のコピー";
-      copy.position[0] += 1;
+      // masterごと複製するmaidは、位置をずらさない
+      if (copy.master && ids.has(copy.master)) copy.master = ids.get(copy.master);
+      else copy.position[0] += 1;
       if (copy.group) {
         if (!groups.has(copy.group)) groups.set(copy.group, crypto.randomUUID());
         copy.group = groups.get(copy.group);
@@ -140,7 +150,7 @@ export function createEditor(project: Project) {
     commit(objects.map((o) => (ids.includes(o.id) ? { ...o, group } : o)));
   };
   const editable = (o: SceneObject) => isShape(o.type) || o.type === "mesh";
-  const mergeable = () => chosen().length > 1 && chosen().every(editable);
+  const mergeable = () => chosen().length > 1 && chosen().every((o) => editable(o) && !o.master && !objects.some((x) => x.master === o.id));
   const merge = () => {
     const parts = chosen();
     const merged: SceneObject = {
@@ -149,6 +159,45 @@ export function createEditor(project: Project) {
     };
     commit([...objects.filter((o) => !selected.includes(o.id)), merged], [merged.id]);
   };
+  /** ids を master の子にする(masterがundefinedなら解雇) */
+  const assign = (ids: string[], master?: string) => {
+    if (master) {
+      const target = objects.find((o) => o.id === master);
+      if (!target || !canBeMaster(target)) return report("音はmasterにできません");
+      const chain = [master, ...ancestors(objects, master).map((o) => o.id)];
+      if (ids.some((id) => chain.includes(id))) return report("自分や自分のmaidの子にはできません");
+    }
+    // 親子で選んでいる場合は、上の方だけを移す
+    const top = ids.filter((id) => !ancestors(objects, id).some((a) => ids.includes(a.id)));
+    let next = objects, distorted = false, moved = 0;
+    for (const id of top) {
+      if (next.find((o) => o.id === id)?.master === master) continue;
+      const result = setMaster(next, id, master);
+      next = result.objects;
+      distorted ||= result.distorted;
+      moved++;
+    }
+    if (!moved) return;
+    commit(next, ids);
+    if (distorted) report("斜めの歪みは保てないので、近い形にしました");
+    else report(master ? "親子にしました" : "解雇しました");
+  };
+  const dismiss = () => assign(chosen().filter((o) => o.master).map((o) => o.id));
+  /** 孕めオラァ！: maidに子を増やす(masterから見ると孫) */
+  const breed = (maid: SceneObject) => {
+    const child = structuredClone(maid);
+    child.id = crypto.randomUUID();
+    child.master = maid.id;
+    child.position = [1, 0, 0];
+    child.rotation = [0, 0, 0];
+    child.scale = [1, 1, 1];
+    delete child.group;
+    if (child.camera) child.camera.no = nextCameraNo(objects);
+    const index = objects.filter((o) => o.master === maid.id).length;
+    commit([...objects, numbered(child)], [child.id]);
+    report(`ご懐妊: ${maid.name}に${daughter(index)}が生まれました`);
+  };
+
   const toggleMute = () => {
     const muted = !chosen().filter((o) => o.type === "sound").every((o) => o.muted);
     commit(objects.map((o) => (selected.includes(o.id) && o.type === "sound" ? { ...o, muted } : o)));
@@ -195,6 +244,8 @@ export function createEditor(project: Project) {
     const items: MenuItem[] = [];
     if (list.length > 1) items.push(["グループ化", () => setGroup(crypto.randomUUID())], ["1つのオブジェクトに結合", mergeable() ? merge : undefined]);
     if (list.some((o) => o.group)) items.push(["グループ解除", () => setGroup(undefined)]);
+    if (list.length === 1 && list[0].master && canBeMaster(list[0])) items.push(["孕めオラァ！", () => breed(list[0])]);
+    if (list.some((o) => o.master)) items.push(["解雇", dismiss]);
     // 画像・音(インポートしたファイル)は編集できない
     if (list.length === 1) items.push(["ポリゴン編集", editable(list[0]) ? () => { show(); viewport.startEdit(list[0].id); } : undefined]);
     const audio = list.filter((o) => o.type === "sound");
@@ -286,7 +337,7 @@ export function createEditor(project: Project) {
     if (!many.length) return inspector.replaceChildren(h("p", {}, "オブジェクトを選ぶと、ここで編集できます。"),
       attachBox(`レベル「${level.name}」`, level.scripts ?? [], files, (ids) => setShared("level", ids)),
       attachBox("ゲーム全体", project.globalScripts ?? [], files, (ids) => setShared("global", ids)));
-    const actions = h("div", { className: "row" }, button("複製", duplicate), button("削除", remove, "danger"));
+    const actions = h("div", { className: "row" }, button("複製", duplicate), ...(many.some((o) => o.master) ? [button("解雇", dismiss)] : []), button("削除", remove, "danger"));
     if (many.length > 1) {
       const join = button("1つに結合", merge);
       join.disabled = !mergeable();
@@ -301,7 +352,7 @@ export function createEditor(project: Project) {
     color.onchange = () => patch(o.id, { color: color.value, ...(o.geometry?.c && { geometry: { v: o.geometry.v, f: o.geometry.f } }) });
     const muted = h("input", { type: "checkbox", checked: !!o.muted, onchange: toggleMute });
     const vector = (key: "position" | "rotation" | "scale", label: string) =>
-      h("fieldset", {}, h("legend", {}, label), ...["X", "Y", "Z"].map((axis, i) => {
+      h("fieldset", {}, h("legend", {}, o.master ? `${label}(master基準)` : label), ...["X", "Y", "Z"].map((axis, i) => {
         const input = h("input", { type: "number", step: key === "rotation" ? "15" : "0.1", value: String(+o[key][i].toFixed(3)) });
         input.onchange = () => {
           let v = input.valueAsNumber;
@@ -311,14 +362,14 @@ export function createEditor(project: Project) {
           next[i] = v;
           patch(o.id, { [key]: next });
         };
-        return h("label", {}, axis, input);
+        return h("label", {}, axis, key === "position" ? h("span", { className: "unit" }, input, "㍍⊃") : input);
       }));
     const lensFields = (c: NonNullable<SceneObject["camera"]>) => {
       const change = (next: Partial<typeof c>) => patch(o.id, { camera: { ...c, ...next } });
       const field = (key: "fov" | "size", label: string, min: number, max: number) => {
         const input = h("input", { type: "number", min: String(min), max: String(max), value: String(c[key]) });
         input.onchange = () => (Number.isFinite(input.valueAsNumber) ? change({ [key]: Math.min(max, Math.max(min, input.valueAsNumber)) }) : render());
-        return h("label", {}, label, input);
+        return h("label", {}, label, key === "size" ? h("span", { className: "unit" }, input, "㍍⊃") : input);
       };
       const mode = h("select", {}, h("option", { value: "" }, "パースペクティブ"), h("option", { value: "ortho" }, "平行投影"));
       mode.value = c.ortho ? "ortho" : "";
@@ -336,25 +387,44 @@ export function createEditor(project: Project) {
       attachBox("スクリプト", o.scripts ?? [], files, (scripts) => patch(o.id, { scripts })), actions);
   }
 
+  const OBJECT_DRAG = "application/x-egm-object";
   function renderList() {
-    const item = (o: SceneObject) => {
-      const b = button(o.name, () => {});
+    const item = (o: SceneObject, rank?: string): HTMLLIElement => {
+      const b = button(rank ? `${rank} ${o.name}` : o.name, () => {});
       b.onclick = (e) => pick([o.id], e.shiftKey, true);
       b.oncontextmenu = (e) => { e.preventDefault(); context(o.id, e.clientX, e.clientY); };
       b.ariaPressed = String(selected.includes(o.id));
-      return h("li", {}, b);
+      b.draggable = true;
+      b.ondragstart = (e) => e.dataTransfer!.setData(OBJECT_DRAG, o.id);
+      b.ondragover = (e) => e.dataTransfer?.types.includes(OBJECT_DRAG) && e.preventDefault();
+      b.ondrop = (e) => {
+        const id = e.dataTransfer?.getData(OBJECT_DRAG);
+        if (!id || id === o.id) return;
+        e.preventDefault();
+        // 選択中のものをドラッグした場合は、選択全体を移す
+        assign(selected.includes(id) && !selected.includes(o.id) ? selected : [id], o.id);
+      };
+      const maids = objects.filter((x) => x.master === o.id);
+      return h("li", {}, b, ...(maids.length ? [h("ul", { className: "children" }, ...nodes(maids, true))] : []));
     };
-    const groups = new Map<string, SceneObject[]>();
-    for (const o of objects) if (o.group) groups.set(o.group, [...(groups.get(o.group) ?? []), o]);
-    // 1個だけ残ったグループは表示しない
-    for (const [key, members] of groups) if (members.length < 2) groups.delete(key);
-    list.replaceChildren(...[...groups.values()].map((members, i) => {
-      const ids = members.map((o) => o.id);
-      const head = button(`📦 グループ${i + 1}`, () => {});
-      head.onclick = (e) => pick(ids, e.shiftKey, true);
-      head.oncontextmenu = (e) => { e.preventDefault(); select(ids); objectMenu(e.clientX, e.clientY); };
-      return h("li", {}, head, h("ul", { className: "children" }, ...members.map(item)));
-    }), ...objects.filter((o) => !groups.has(o.group!)).map(item));
+    let number = 0;
+    /** 同じmasterを持つ兄弟を並べる。グループは兄弟の中でまとめる */
+    function nodes(siblings: SceneObject[], maids: boolean): HTMLLIElement[] {
+      const rank = (o: SceneObject) => (maids ? daughter(siblings.indexOf(o)) : undefined);
+      const groups = new Map<string, SceneObject[]>();
+      for (const o of siblings) if (o.group) groups.set(o.group, [...(groups.get(o.group) ?? []), o]);
+      // 1個だけ残ったグループは表示しない
+      for (const [key, members] of groups) if (members.length < 2) groups.delete(key);
+      const grouped = [...groups.values()].map((members) => {
+        const ids = members.map((o) => o.id);
+        const head = button(`📦 グループ${++number}`, () => {});
+        head.onclick = (e) => pick(ids, e.shiftKey, true);
+        head.oncontextmenu = (e) => { e.preventDefault(); select(ids); objectMenu(e.clientX, e.clientY); };
+        return h("li", {}, head, h("ul", { className: "children" }, ...members.map((o) => item(o, rank(o)))));
+      });
+      return [...grouped, ...siblings.filter((o) => !groups.has(o.group!)).map((o) => item(o, rank(o)))];
+    }
+    list.replaceChildren(...nodes(objects.filter((o) => !o.master), false));
   }
 
   function render() {
@@ -391,7 +461,7 @@ export function createEditor(project: Project) {
   };
   const close = async (id: string, force = false) => {
     if (!force && open.get(id)?.unsaved?.() &&
-      !(await dialog("保存していない編集があります", "破棄して閉じる", h("p", {}, "この画像の編集内容は失われます。")))) return;
+      !(await confirmDialog("保存していない編集を破棄して閉じても大丈夫か。", h("p", {}, "この画像の編集内容は失われます。")))) return;
     open.get(id)?.destroy();
     open.delete(id);
     show(current === id ? undefined : current);
@@ -416,7 +486,7 @@ export function createEditor(project: Project) {
       const name = bp.name.replace(/\.bp$/i, "") + ".js";
       const existing = files.find((f) => f.kind === "js" && f.parent === bp.parent && f.name === name);
       if (existing) {
-        if (!(await dialog(`「${name}」を上書きしますか?`, "上書きする", h("p", {}, "このjsを直接直した内容は失われます。")))) return;
+        if (!(await confirmDialog(`「${name}」を上書きしても大丈夫か。`, h("p", {}, "このjsを直接直した内容は失われます。")))) return;
         if (open.has(existing.id)) await close(existing.id, true); // 開いている古い内容で戻さない
         existing.code = code;
       } else {
@@ -595,11 +665,22 @@ export function createEditor(project: Project) {
     view.value = loadTileView();
     if (await dialog("表示設定", "保存", h("label", {}, "コンテンツウィンドウの表示", view))) content.setView(view.value as TileView);
   };
+  /** 幻想殺し: 画面に出ているチェックボックスをすべてOFFにする */
+  const imagineBreaker = async () => {
+    if (!(await confirmDialog("表示中のチェックボックスをすべてOFFにしても大丈夫か。"))) return;
+    // 1つ外すと画面が作り直されることがあるので、毎回探し直す
+    for (let i = 0; i < 500; i++) {
+      const box = allDocuments().flatMap((d) => [...d.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked')])
+        .find((x) => x.checkVisibility());
+      if (!box) break;
+      box.click();
+    }
+  };
   const menubar = createMenubar([
     ["ファイル", () => [["ホームへ戻る", () => { location.hash = ""; }]]],
-    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索(Ctrl+P)", search], ["元に戻す", () => travel(past, future)], ["やり直し", () => travel(future, past)],
+    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索(Ctrl+P)", search], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["元に戻す", () => travel(past, future)], ["やり直し", () => travel(future, past)],
       ["複製", selected.length && !viewport.editing ? duplicate : undefined], ["削除", selected.length && !viewport.editing ? remove : undefined]]],
-    ["プロジェクト設定", () => [["設定を開く", async () => { if (await projectSettings(project)) { document.querySelector("h1")!.textContent = project.name; backup(); } }]]],
+    ["常識改変", () => [["常識改変を開く", async () => { if (await updateProjectSettings(project)) { document.querySelector("h1")!.textContent = project.name; backup(); } }]]],
     ["UI", () => [["UIエディタ(準備中)"]]],
     ["ウィンドウレイアウト", () => [shown("オブジェクト一覧", nav, "nav"), shown("インスペクタ", inspector, "aside"),
       shown("コンテンツ", content.element, "content"),

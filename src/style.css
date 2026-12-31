@@ -132,6 +132,7 @@ h3 { font-size:14px; margin:16px 0 4px; }
 .search-dialog { margin-top:10vh; } .search-dialog input { width:100%; }
 .search-list { max-height:50vh; overflow:auto; margin-top:8px; display:flex; flex-direction:column; }
 .search-list button { flex-shrink:0; text-align:left; border-color:transparent; }
+.unit { display:flex; gap:2px; align-items:center; min-width:0; } .unit input { flex:1; width:100%; min-width:0; }
 /* bpのプルダウンは画面の高さに収め、入りきらない分はスクロールする */
 body > .blocklyDropDownDiv .blocklyDropDownContent { max-height:min(300px,40vh); overflow:auto; }
 body > .blocklyDropDownDiv .blocklyDropDownContent > .blocklyMenu { max-height:none; }

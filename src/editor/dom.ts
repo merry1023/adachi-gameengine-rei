@@ -15,9 +15,16 @@ export const button = (label: string, onclick: () => void, className = "") =>
 
 /** 入力欄つきのダイアログ。キャンセルならfalse */
 export function dialog(title: string, ok: string, ...body: Node[]): Promise<boolean> {
+  return open(title, ok, "キャンセル", body);
+}
+
+/** 確認ダイアログ。questionは「～しても大丈夫か。」の形にする */
+export const confirmDialog = (question: string, ...body: Node[]) => open(question, "大丈夫だ、問題ない。", "大問題だ。", body);
+
+function open(title: string, ok: string, no: string, body: Node[]): Promise<boolean> {
   return new Promise((resolve) => {
     const d = h("dialog");
-    const cancel = button("キャンセル", () => d.close());
+    const cancel = button(no, () => d.close());
     d.append(h("form", { method: "dialog" }, h("h2", {}, title), ...body,
       h("menu", {}, cancel, h("button", { value: "ok", className: "primary" }, ok))));
     d.onclose = () => { d.remove(); resolve(d.returnValue === "ok"); };

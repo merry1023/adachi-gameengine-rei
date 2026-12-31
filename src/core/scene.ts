@@ -46,6 +46,7 @@ export interface SceneObject {
   muted?: boolean;
   falloff?: boolean; // 音の距離減衰
   group?: string;
+  master?: string; // 親オブジェクトのID
   camera?: CameraData;
   text?: TextData;
   faces?: Partial<Record<Face, string>>; // 面に表示する画像・動画の素材ID
@@ -82,5 +83,6 @@ const isMeshData = (g: any) => Array.isArray(g?.v) && g.v.every(isVec3) && Array
 export function isSceneObject(o: any): o is SceneObject {
   return typeof o?.id === "string" && typeof o.name === "string" && (Object.hasOwn(SHAPES, o.type) || (o.type === "mesh" && !!o.geometry) || o.type === "image" || o.type === "model" || o.type === "sound" || (o.type === "text" && isText(o.text)) || (o.type === "camera" && [o.camera?.no, o.camera?.fov, o.camera?.size].every(Number.isFinite))) &&
     (o.geometry === undefined || isMeshData(o.geometry)) && (o.faces === undefined || (typeof o.faces === "object" && o.faces !== null)) &&
+    (o.master === undefined || typeof o.master === "string") &&
     typeof o.color === "string" && isVec3(o.position) && isVec3(o.rotation) && isVec3(o.scale);
 }

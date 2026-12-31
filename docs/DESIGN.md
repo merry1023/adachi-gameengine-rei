@@ -68,11 +68,14 @@
 - ✅ 再生時に自動コンパイル。手動コンパイルは同じフォルダの `名前.js` に書き出す（上書き前に確認）
 - ✅ ＋ボタンか右クリックで、検索とジャンル別（階層あり）の追加メニュー
 - ✅ イベントにつないでいないブロックは動かない。繰り返しは1回の呼び出しで10万回まで
+- ✅ 「毎フレーム」は、前の回が「秒待つ」の途中なら次を始めない。ブロックのチェックで、重ねて始めるようにもできる
 - ⬜ 当たり判定・効果音などのブロック（ゲーム側の機能と一緒に追加）
 
 ## 7. 再生とエクスポート
 - ✅ `sandbox="allow-scripts"` の iframe で実行
-- ⬜ ゲーム内カメラの設定
+- ✅ ゲーム内カメラの設定(カメラオブジェクト)
+- ✅ 距離を調べる・対象の方を向く
+- ✅ 入力: キーを押した・離した瞬間、マウス、全画面表示
 - ⬜ ZIP（`index.html`、`runtime.js`、`game.js`。ES Modulesと `fetch` は使わない）
 
 ## 8. 今後
@@ -81,7 +84,7 @@
 - ⬜ アニメーション（再生 → ブレンドと状態遷移 → 流用）
 - ⬜ UIエディタ
 - ⬜ 新規作成で「ゲーム」か「3Dモデリング」を選択
-- ⬜ 親子関係
+- ✅ 親子関係(master / maid)。子の値はmaster基準。一覧のドラッグで親子、解雇で解除。音はmasterにできない。masterを含む結合は不可
 
 ## 保存先フォルダ（Chrome / Edge）
 - ✅ 環境設定でフォルダを選ぶと、編集の3秒後に `プロジェクト名_ID/project.json` と `assets/` へ同期
@@ -107,7 +110,7 @@
 4. ✅ 検索(Ctrl+P):ファイルとオブジェクトを名前で探す
 5. ✅ エラー移動:ログのエラーからjsの行・bpのブロックを開く
 6. ✅ 自動バックアップと復元
-7. ⬜ カメラオブジェクト(必須。作成・番号・投影の設定は✅、js・bpからの切り替えと情報取得は次)
+7. ✅ カメラオブジェクト(必須)。インスペクタの項目はjs・bpから読み書きできる
    - 新規作成で追加し、番号が付く
    - js・bpから切り替え、位置・向きなどの情報取得
    - 強制的な移動・回転、視野角の変更
@@ -119,7 +122,7 @@
 - ✅ テキストオブジェクト: 内容・フォントサイズ・文字色・背景色(表示切替)・太字・文字揃え・フォント
 - ✅ 基本図形の面に画像・動画を表示(面ごと。形をポリゴン編集した図形は対象外)。エディタでは消音で再生
 - ✅ スクリプトからの変更(bpにも同じブロックがある)
-  - `game.setColor / getColor`、`game.setText / getText`、`game.setSound / getSound`、`game.setCamera / getCamera`、名前は `obj.name`
+  - テキストは `obj.text` `obj.fontSize` `obj.background` `obj.showBackground` `obj.bold` `obj.align` `obj.font`。文字色は `obj.color`
   - `game.media.show(obj, 名前, 面) / hide / pause / resume / restart / stop / seek / skip / time / duration / volume / mute / loop`
   - `game.audio.volume("bgm" | "se" | "ambient" | "video" | "all", 0〜100)`
   - 面は `"all"` `"front"` `"back"` `"right"` `"left"` `"top"` `"bottom"` `"side"`
