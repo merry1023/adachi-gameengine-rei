@@ -33,6 +33,12 @@ const UNUSABLE = new Set(("break case catch class const continue debugger defaul
 export const UNUSABLE_MESSAGE = "その変数名は使えないんだ。すまない(>_<)。";
 export const unusableName = (name: string) => UNUSABLE.has(name.trim()) || /^running\d+$/.test(name.trim());
 
+// Blocklyは日本語の名前を「_E5_BE_97」のような文字コードに置き換えるので、JavaScriptで使える文字はそのまま残す
+(Blockly.Names.prototype as unknown as { safeName(name: string): string }).safeName = (name) => {
+  const safe = (name || "unnamed").replace(/[^$\p{ID_Continue}]/gu, "_");
+  return /^[$_\p{ID_Start}]/u.test(safe) ? safe : `my_${safe}`;
+};
+
 // 生成するコードが使う名前は、ユーザーの変数名・関数名に使わせない
 gen.addReservedWords("obj,game,dt,egmBlock,loops,need,guard,start,update,o,g,t,p,running,detach,crashed");
 gen.INFINITE_LOOP_TRAP = "guard();\n"; // 終わらない繰り返しで画面が固まらないように
