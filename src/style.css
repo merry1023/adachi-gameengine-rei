@@ -172,3 +172,8 @@ body.play-window { margin:0; padding:0; height:100vh; overflow:hidden; display:b
 .ui-props, .ui-props * { min-width:0; box-sizing:border-box; }
 .ui-props input:not([type=checkbox], [type=color]), .ui-props select, .ui-props textarea { width:100%; }
 .ui-props .pair { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+.play-overlay { position:fixed; inset:0; z-index:20; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:12px; background:#000; color:#fff; text-align:center; }
+.play-overlay iframe { flex:1; width:100%; min-height:0; border:0; }
+.play-overlay a { color:#8cf; word-break:break-all; }
+.play-overlay .url { user-select:all; word-break:break-all; font-size:1.2em; }
+.play-overlay button { color:#000; background:#fff; }
