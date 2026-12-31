@@ -80,7 +80,7 @@
 - ⬜ ZIP（`index.html`、`runtime.js`、`game.js`。ES Modulesと `fetch` は使わない）
 
 ## 8. 今後
-- ⬜ レベル管理：追加・並べ替え、`loadLevel` / `reloadLevel` / `nextLevel`
+- ✅ レベル管理：追加・並べ替え、`loadLevel` / `reloadLevel` / `nextLevel`
 - ⬜ 当たり判定と物理、効果音、人造物体(プレハブ)、ゲーム内のキー割り当てとセーブ
 - ⬜ アニメーション（再生 → ブレンドと状態遷移 → 流用）
 - ⬜ UIエディタ

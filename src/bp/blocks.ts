@@ -57,6 +57,9 @@ Blockly.common.defineBlocksWithJsonArray([
   { type: "egm_create", message0: "%1 を X %2 Y %3 Z %4 ㍍⊃ に作る", args0: [dropdown("SHAPE", [["立方体", "box"], ["球", "sphere"], ["円柱", "cylinder"], ["円錐", "cone"], ["三角錐", "pyramid"], ["平面", "plane"]]), value("X", "Number"), value("Y", "Number"), value("Z", "Number")], colour: 120, ...statement },
   { type: "egm_created", message0: "X %2 Y %3 Z %4 ㍍⊃ に作った %1", args0: [dropdown("SHAPE", [["立方体", "box"], ["球", "sphere"], ["円柱", "cylinder"], ["円錐", "cone"], ["三角錐", "pyramid"], ["平面", "plane"]]), value("X", "Number"), value("Y", "Number"), value("Z", "Number")], output: "Object", inputsInline: true, colour: 120 },
   { type: "egm_destroy", message0: "%1 を削除する", args0: [target], colour: 120, ...statement },
+  { type: "egm_load_level", message0: "レベル %1 に移動する", args0: [value("NAME", "String")], colour: 45, ...statement },
+  { type: "egm_reload_level", message0: "今のレベルをやり直す", colour: 45, ...statement },
+  { type: "egm_next_level", message0: "次のレベルに移動する", colour: 45, ...statement },
   { type: "egm_visible", message0: "%1 を %2", args0: [target, dropdown("ON", [["表示する", "true"], ["隠す", "false"]])], colour: 210, ...statement },
   { type: "egm_set_prop", message0: "%1 の %2 を %3 にする", args0: [target, dropdown("PROP", [["名前", "name"], ["色", "color"], ["視野角", "fov"], ["平行投影", "ortho"], ["映る縦の長さ", "size"], ["ミュート", "muted"], ["距離で音量を変える", "falloff"], ...TEXT_PROPS]), value("VALUE")], colour: 210, ...statement },
   { type: "egm_get_prop", message0: "%1 の %2", args0: [target, dropdown("PROP", [...[["名前", "name"], ["色", "color"], ["視野角", "fov"], ["平行投影", "ortho"], ["映る縦の長さ", "size"], ["ミュート", "muted"], ["距離で音量を変える", "falloff"], ...TEXT_PROPS], ["カメラ番号", "cameraNo"]])], output: null, inputsInline: true, colour: 210 },
@@ -106,6 +109,9 @@ const creation = (b: Blockly.Block) => `game.create('${b.getFieldValue("SHAPE")}
 gen.forBlock["egm_create"] = (b) => `${creation(b)};\n`;
 gen.forBlock["egm_created"] = (b) => [creation(b), Order.FUNCTION_CALL];
 gen.forBlock["egm_destroy"] = (b) => `game.destroy(${object(b)});\n`;
+gen.forBlock["egm_load_level"] = (b) => `game.loadLevel(${name(b)});\n`;
+gen.forBlock["egm_reload_level"] = () => "game.reloadLevel();\n";
+gen.forBlock["egm_next_level"] = () => "game.nextLevel();\n";
 gen.forBlock["egm_visible"] = (b) => `${object(b)}.visible = ${b.getFieldValue("ON")};\n`;
 gen.forBlock["egm_set_prop"] = (b) => `${object(b)}.${b.getFieldValue("PROP")} = ${arg(b, "VALUE")};\n`;
 gen.forBlock["egm_get_prop"] = (b) => [`${object(b)}.${b.getFieldValue("PROP")}`, Order.MEMBER];
