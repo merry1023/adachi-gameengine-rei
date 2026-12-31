@@ -22,6 +22,7 @@ export interface Project {
   lastOrder?: number; // 打ち止め: 再生中のオブジェクト数の上限
   updatedAt: number;
   memo?: string; // 制作メモ(ゲームには表示しない)
+  palette?: string[]; // 登録した色
 }
 
 export function createProject(name: string): Project {
