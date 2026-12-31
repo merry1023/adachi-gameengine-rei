@@ -90,7 +90,6 @@ async function run(data: GameData) {
     const mesh = meshes[i];
     const prop = <T>(key: string, get: () => T, set: (v: T) => void) => Object.defineProperty(mesh, key, { get, set });
     Object.defineProperty(mesh, "master", { get: () => (mesh.parent?.userData.isObject ? mesh.parent : null) });
-    // 長女から順に並ぶ
     Object.defineProperty(mesh, "maid", { get: () => mesh.children.filter((c) => c.userData.isObject) });
     prop("color", () => o.color, (v: string) => {
       o.color = String(v);
