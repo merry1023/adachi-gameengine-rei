@@ -503,8 +503,26 @@ export function createViewport(events: Events) {
   overlay.append(frameBox);
   wrap.append(overlay);
   const gameCamera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
-  gameCamera.position.set(0, 5, 8);
-  gameCamera.lookAt(0, 0, 0);
+  const flatCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
+  /** 再生と同じく、番号が一番小さいカメラ。なければ固定の視点 */
+  function levelCamera() {
+    const found = objects.filter((o) => o.camera).sort((a, b) => a.camera!.no - b.camera!.no)[0];
+    const lens = found?.camera, mesh = found && meshes.get(found.id);
+    const view = lens?.ortho ? flatCamera : gameCamera;
+    const aspect = screenSize.width / screenSize.height, half = (lens?.size ?? 10) / 2;
+    Object.assign(flatCamera, { left: -half * aspect, right: half * aspect, top: half, bottom: -half });
+    gameCamera.fov = lens?.fov ?? 60;
+    gameCamera.aspect = aspect;
+    view.updateProjectionMatrix();
+    if (mesh) {
+      mesh.updateWorldMatrix(true, false);
+      mesh.matrixWorld.decompose(view.position, view.quaternion, new THREE.Vector3());
+    } else {
+      view.position.set(0, 5, 8);
+      view.lookAt(0, 0, 0);
+    }
+    return view;
+  }
   let screenSize: Size = { width: 16, height: 9 }, gameView = false;
   const fitted = () => {
     const w = wrap.clientWidth, ht = wrap.clientHeight;
@@ -520,7 +538,7 @@ export function createViewport(events: Events) {
     Object.assign(frameBox.style, { width: `${screen.width}px`, height: `${screen.height}px` });
     let layers: HTMLElement[] = [];
     try { if (file) layers = parseUi(file.code).layers.filter((l) => !l.hidden).map((l) => renderLayer(l, screen, all)); } catch { /* 読めないUIは出さない */ }
-    layers.forEach((l) => l.querySelectorAll("button").forEach((b) => { b.style.pointerEvents = "none"; b.tabIndex = -1; }));
+    layers.forEach((l) => l.querySelectorAll<HTMLElement>("button, input, textarea").forEach((b) => { b.style.pointerEvents = "none"; b.tabIndex = -1; }));
     frameBox.replaceChildren(...layers);
   }
   function draw() {
@@ -530,18 +548,17 @@ export function createViewport(events: Events) {
     }
     if (!gameView) return renderer.render(scene, camera);
     const r = fitted();
-    const icons = objects.flatMap((o) => (o.type === "sound" ? meshes.get(o.id) ?? [] : []));
+    const icons = objects.flatMap((o) => (o.type === "sound" || o.type === "camera" ? meshes.get(o.id) ?? [] : []));
     const helpers = [grid, axes, gizmo.getHelper(), poly.overlay, ...icons];
     const shown = helpers.map((x) => x.visible);
     helpers.forEach((x) => (x.visible = false));
-    gameCamera.aspect = screenSize.width / screenSize.height;
-    gameCamera.updateProjectionMatrix();
+    const view = levelCamera();
     renderer.setScissorTest(false);
     renderer.clear();
     renderer.setViewport(r.x, wrap.clientHeight - r.y - r.height, r.width, r.height);
     renderer.setScissor(r.x, wrap.clientHeight - r.y - r.height, r.width, r.height);
     renderer.setScissorTest(true);
-    renderer.render(scene, gameCamera);
+    renderer.render(scene, view);
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, wrap.clientWidth, wrap.clientHeight);
     helpers.forEach((x, i) => (x.visible = shown[i]));

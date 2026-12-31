@@ -406,7 +406,7 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
     const inside = descendants(l, new Set([n.id]));
     const uis: [string, string][] = [["", "(選んでください)"], ...o.files().filter((f) => f.kind === "ui").map((f): [string, string] => [f.id, uiName(f)])];
     const id = h("input", { value: n.id, readOnly: true, onclick: (e: Event) => (e.target as HTMLInputElement).select() });
-    const texty = n.type === "text" || n.type === "button";
+    const texty = n.type === "text" || n.type === "button" || n.type === "input";
     props.replaceChildren(h("h3", {}, NODE_TYPES[n.type]),
       field("名前", textInput(n.name, (v) => commit(() => { const next = v.trim(); if (next && next !== n.name) n.name = uniqueNodeName(next); }))),
       field("ID", id),
@@ -426,7 +426,11 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
       })),
       h("div", { className: "pair" }, num("X", "x"), num("Y", "y"), num("幅", "w", 4), num("高さ", "h", 4)),
       num("回転(度)", "rot"),
-      ...(texty ? [field("文字({変数名}で値を表示)", h("textarea", { value: n.text, rows: 2, onchange: (e: Event) => set({ text: (e.target as HTMLTextAreaElement).value }) })),
+      ...(n.type === "input" ? [field("案内の文字(空のとき)", textInput(n.placeholder, (v) => set({ placeholder: v }))),
+        check("複数行", n.multiline, (v) => set({ multiline: v })),
+        field("最大文字数(0は無制限)", numberInput(n.maxLength, (v) => set({ maxLength: Math.max(0, Math.round(v)) }))),
+        field("変数名(入力内容を入れる)", textInput(n.variable, (v) => set({ variable: v.trim() })))] : []),
+      ...(texty ? [field(n.type === "input" ? "最初から入っている文字" : "文字({変数名}で値を表示)", h("textarea", { value: n.text, rows: 2, onchange: (e: Event) => set({ text: (e.target as HTMLTextAreaElement).value }) })),
         num("文字の大きさ", "size", 1), colorInput("文字の色", "color"), check("太字", n.bold, (v) => set({ bold: v })),
         field("揃え", choice(n.align, [["left", "左"], ["center", "中央"], ["right", "右"]], (v) => set({ align: v as UiNode["align"] })))] : []),
       ...(n.type === "image" ? [field("画像", choice(n.asset ?? "", [["", "(選んでください)"], ...o.files().filter((f) => mediaType(f) === "image").map((f): [string, string] => [f.id, f.name])], (v) => set({ asset: v || undefined })))] : []),

@@ -68,7 +68,13 @@ async function run(data: GameData) {
   resize();
 
   const held = new Set<string>();
-  addEventListener("keydown", (e) => { held.add(e.code); e.preventDefault(); });
+  const typing = (e: Event) => e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+  addEventListener("keydown", (e) => {
+    if (typing(e)) return; // 入力欄への文字入力はゲームの操作にしない
+    held.add(e.code);
+    e.preventDefault();
+  });
+  addEventListener("focusin", (e) => { if (typing(e)) held.clear(); });
   addEventListener("keyup", (e) => held.delete(e.code));
   addEventListener("blur", () => held.clear());
   addEventListener("contextmenu", (e) => e.preventDefault());
@@ -177,12 +183,21 @@ async function run(data: GameData) {
   };
   await Promise.all(meshes.map((m) => m.userData.ready)); // モデルがそろってから始める
   instances.forEach((s) => call(s, "start"));
+  // カメラのオブジェクトをスクリプトで動かすと、視点も動く
+  const follow = () => {
+    useLens();
+    const eye = active && byId.get(active.id);
+    if (!eye) return;
+    eye.updateWorldMatrix(true, false);
+    eye.matrixWorld.decompose(camera.position, camera.quaternion, new THREE.Vector3());
+  };
   let last: number | undefined;
   renderer.setAnimationLoop((time) => {
     const dt = last === undefined ? 0 : Math.min((time - last) / 1000, 0.1);
     last = time;
     if (ui.paused()) { // 一時停止中は時間もスクリプトも進めない
       ui.frame();
+      follow(); // タイトル画面で止めていてもカメラを使う
       sounds.update(camera, (id) => byId.get(id));
       renderer.render(scene, camera);
       return;
@@ -192,13 +207,8 @@ async function run(data: GameData) {
     timers = timers.filter((t) => t.at > elapsed);
     due.forEach((t) => t.resolve());
     instances.forEach((s) => call(s, "update", dt));
-    // カメラのオブジェクトをスクリプトで動かすと、視点も動く
-    useLens();
-    const eye = active && byId.get(active.id);
-    if (eye) {
-      eye.updateWorldMatrix(true, false);
-      eye.matrixWorld.decompose(camera.position, camera.quaternion, new THREE.Vector3());
-    }
+    ui.frame();
+    follow();
     sounds.update(camera, (id) => byId.get(id));
     renderer.render(scene, camera);
   });

@@ -4,8 +4,8 @@ import { javascriptGenerator as gen, Order } from "blockly/javascript";
 import type { ProjectFile } from "../core/files";
 import { parseUi, uiName } from "../core/ui";
 
-type Kind = "screen" | "layer" | "node" | "button";
-const refs: Record<Kind, [string, string][]> = { screen: [], layer: [], node: [], button: [] };
+type Kind = "screen" | "layer" | "node" | "button" | "input";
+const refs: Record<Kind, [string, string][]> = { screen: [], layer: [], node: [], button: [], input: [] };
 
 /** エディタで開いたとき、選択肢に出すUIを教える */
 export function setUiFiles(files: ProjectFile[]) {
@@ -21,6 +21,7 @@ export function setUiFiles(files: ProjectFile[]) {
         const entry: [string, string] = [`${name} / ${n.name}`, `${f.id}/${n.id}`];
         refs.node.push(entry);
         if (n.type === "button") refs.button.push(entry);
+        if (n.type === "input") refs.input.push(entry);
       }
     }
   }
@@ -41,6 +42,7 @@ class RefField extends Blockly.FieldDropdown {
 
 const refField = (kind: Kind) => new RefField(kind) as unknown as Blockly.Field<string | undefined>;
 const PROPS: [string, string][] = [["文字", "text"], ["値", "value"], ["最大値", "max"], ["表示(真偽)", "visible"], ["文字の色", "color"], ["塗りの色", "fill"]];
+const READS: [string, string][] = [...PROPS, ["文字数", "length"], ["行数", "lines"]];
 
 function block(type: string, init: (b: Blockly.Block) => void, code: (b: Blockly.Block) => string | [string, number], output = false) {
   Blockly.Blocks[type] = {
@@ -49,7 +51,7 @@ function block(type: string, init: (b: Blockly.Block) => void, code: (b: Blockly
       this.setInputsInline(true);
       init(this);
       if (output) this.setOutput(true);
-      else if (type !== "egm_ui_click") { this.setPreviousStatement(true); this.setNextStatement(true); }
+      else if (type !== "egm_ui_click" && type !== "egm_ui_input") { this.setPreviousStatement(true); this.setNextStatement(true); }
     },
   };
   gen.forBlock[type] = code;
@@ -77,10 +79,14 @@ block("egm_ui_set", (b) => {
   b.appendValueInput("VALUE");
   b.appendDummyInput().appendField("にする");
 }, (b) => `game.ui.set(${ref(b)}, ${ref(b, "PROP")}, ${value(b, "VALUE", "''")});\n`);
-block("egm_ui_get", (b) => b.appendDummyInput().appendField("部品").appendField(refField("node"), "REF").appendField("の").appendField(new Blockly.FieldDropdown(PROPS), "PROP"),
+block("egm_ui_get", (b) => b.appendDummyInput().appendField("部品").appendField(refField("node"), "REF").appendField("の").appendField(new Blockly.FieldDropdown(READS), "PROP"),
   (b) => [`game.ui.get(${ref(b)}, ${ref(b, "PROP")})`, Order.FUNCTION_CALL], true);
 // イベント。中身はcompile.tsがまとめる
 block("egm_ui_click", (b) => {
   b.appendDummyInput().appendField("ボタン").appendField(refField("button"), "REF").appendField("が押されたとき");
+  b.appendStatementInput("DO");
+}, () => "");
+block("egm_ui_input", (b) => {
+  b.appendDummyInput().appendField("入力欄").appendField(refField("input"), "REF").appendField("の文字が変わったとき");
   b.appendStatementInput("DO");
 }, () => "");

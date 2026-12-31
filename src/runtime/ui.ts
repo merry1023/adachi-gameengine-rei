@@ -1,6 +1,6 @@
 // UIの描画(エディタと再生で共通)と、ゲーム中のUI操作
 import type { ProjectFile } from "../core/files";
-import { parseUi, uiName, type Layer, type Size, type UiDoc, type UiNode } from "../core/ui";
+import { fill, inputText, parseUi, uiName, type Layer, type Size, type UiDoc, type UiNode } from "../core/ui";
 
 const el = (style: Partial<CSSStyleDeclaration>, tag = "div") => {
   const e = document.createElement(tag);
@@ -45,6 +45,18 @@ export function renderNode(n: UiNode, c: Size, files: ProjectFile[], vars: Recor
     label.dataset.label = "";
     box.append(label);
   }
+  if (n.type === "input") {
+    const field = el({
+      position: "absolute", inset: "0", width: "100%", height: "100%", boxSizing: "border-box", padding: "4px 10px", margin: "0",
+      border: "none", background: "transparent", resize: "none", color: n.color, fontSize: `${n.size}px`, fontWeight: n.bold ? "700" : "400",
+      fontFamily: "system-ui, sans-serif", textAlign: n.align,
+    }, n.multiline ? "textarea" : "input") as HTMLInputElement;
+    field.placeholder = n.placeholder;
+    field.ariaLabel = n.name;
+    if (n.maxLength > 0) field.maxLength = n.maxLength;
+    field.dataset.field = "";
+    box.append(field);
+  }
   update(box, n, vars);
   return box;
 }
@@ -53,8 +65,13 @@ export function renderNode(n: UiNode, c: Size, files: ProjectFile[], vars: Recor
 function update(box: HTMLElement, n: UiNode, vars: Record<string, unknown>) {
   const label = box.querySelector<HTMLElement>(":scope > [data-label]");
   if (label) {
-    const text = n.text.replace(/\{([^{}]+)\}/g, (all, key) => (Object.hasOwn(vars, key) ? String(vars[key]) : all));
+    const text = fill(n.text, vars);
     if (label.textContent !== text) label.textContent = text;
+  }
+  const field = box.querySelector<HTMLInputElement>(":scope > [data-field]");
+  if (field) {
+    const text = inputText(n, vars);
+    if (field.value !== text) field.value = text;
   }
   const bar = box.querySelector<HTMLElement>(":scope > div > [data-bar]");
   if (bar) {
@@ -68,7 +85,7 @@ export function renderLayer(layer: Layer, screen: Size, files: ProjectFile[], ma
   const add = (parent: HTMLElement, id: string | undefined, c: Size) => {
     for (const n of layer.nodes.filter((x) => x.parent === id)) {
       const box = renderNode(n, c, files, vars);
-      box.style.pointerEvents = n.type === "button" ? "auto" : "none";
+      box.style.pointerEvents = n.type === "button" || n.type === "input" ? "auto" : "none";
       made?.(n, box);
       parent.append(box);
       add(box, n.id, { width: n.w, height: n.h });
@@ -78,7 +95,7 @@ export function renderLayer(layer: Layer, screen: Size, files: ProjectFile[], ma
   return root;
 }
 
-const PROPS: Record<string, keyof UiNode | "visible"> = { text: "text", value: "value", max: "max", visible: "visible", color: "color", fill: "fill" };
+const PROPS = ["text", "value", "max", "visible", "color", "fill"] as const;
 
 interface Screen { id: string; name: string; doc: UiDoc; hidden: Set<string> }
 
@@ -95,7 +112,7 @@ export function createGameUi(data: { files: ProjectFile[]; screen: Size; attache
   });
   let shown = new Set(docs.filter((d) => data.attached.includes(d.id) && !d.doc.startHidden).map((d) => d.id));
   const history: Set<string>[] = [];
-  const clicks = new Map<string, (() => unknown)[]>();
+  const clicks = new Map<string, (() => unknown)[]>(), inputs = new Map<string, (() => unknown)[]>();
   const hiddenNodes = new Set<string>();
   const nodes = new Map<string, { n: UiNode; box: HTMLElement }>();
   let dirty = true;
@@ -126,45 +143,82 @@ export function createGameUi(data: { files: ProjectFile[]; screen: Size; attache
     if (!n) throw new Error(`部品「${ref}」がありません`);
     return n;
   };
-  const remember = () => { history.push(new Set(shown)); if (history.length > 50) history.shift(); };
+  // 毎フレーム呼ばれても作り直さないように、変化があったときだけdirtyにする(作り直すとボタンが押せなくなる)
+  const replace = (next: Set<string>) => {
+    if (next.size === shown.size && [...next].every((id) => shown.has(id))) return false;
+    shown = next;
+    dirty = true;
+    return true;
+  };
+  const textOf = (n: UiNode) => (n.type === "input" ? inputText(n, vars) : fill(n.text, vars));
+  const listen = (map: typeof clicks, ref: unknown, fn: () => unknown) => {
+    const id = node(ref).id;
+    map.set(id, [...(map.get(id) ?? []), fn]);
+  };
 
   const api = {
     /** 表示中のUIを消して、これだけを出す */
-    change(ref: unknown) { const d = screen(ref); remember(); shown = new Set([d.id]); dirty = true; },
-    show(ref: unknown) { shown.add(screen(ref).id); dirty = true; },
-    close(ref: unknown) { shown.delete(screen(ref).id); dirty = true; },
-    back() { const previous = history.pop(); if (previous) { shown = previous; dirty = true; } },
-    showLayer(ref: unknown) { const [d, l] = layer(ref); d.hidden.delete(l.id); dirty = true; },
-    hideLayer(ref: unknown) { const [d, l] = layer(ref); d.hidden.add(l.id); dirty = true; },
+    change(ref: unknown) {
+      const previous = new Set(shown);
+      if (!replace(new Set([screen(ref).id]))) return;
+      history.push(previous);
+      if (history.length > 50) history.shift();
+    },
+    show(ref: unknown) { replace(new Set([...shown, screen(ref).id])); },
+    close(ref: unknown) { const id = screen(ref).id; replace(new Set([...shown].filter((x) => x !== id))); },
+    back() { const previous = history.pop(); if (previous) replace(previous); },
+    showLayer(ref: unknown) { const [d, l] = layer(ref); if (d.hidden.delete(l.id)) dirty = true; },
+    hideLayer(ref: unknown) { const [d, l] = layer(ref); if (!d.hidden.has(l.id)) { d.hidden.add(l.id); dirty = true; } },
     /** 数が大きいUIほど手前 */
-    setOrder(ref: unknown, order: number) { screen(ref).doc.order = Number(order) || 0; dirty = true; },
+    setOrder(ref: unknown, order: number) {
+      const d = screen(ref), next = Number(order) || 0;
+      if (d.doc.order !== next) { d.doc.order = next; dirty = true; }
+    },
     /** 0が一番奥 */
     setLayerOrder(ref: unknown, index: number) {
       const [d, l] = layer(ref);
-      d.doc.layers.splice(d.doc.layers.indexOf(l), 1);
-      d.doc.layers.splice(Math.max(0, Math.round(Number(index) || 0)), 0, l);
+      const from = d.doc.layers.indexOf(l), to = Math.min(d.doc.layers.length - 1, Math.max(0, Math.round(Number(index) || 0)));
+      if (from === to) return;
+      d.doc.layers.splice(from, 1);
+      d.doc.layers.splice(to, 0, l);
       dirty = true;
     },
     set(ref: unknown, prop: string, value: unknown) {
-      const n = node(ref), key = PROPS[prop];
-      if (!key) throw new Error(`変更できない項目です: ${prop}`);
-      if (key === "visible") hiddenNodes[value ? "delete" : "add"](n.id);
-      else (n as any)[key] = key === "value" || key === "max" ? Number(value) || 0 : String(value);
-      dirty = true;
+      const n = node(ref);
+      if (!(PROPS as readonly string[]).includes(prop)) throw new Error(`変更できない項目です: ${prop}`);
+      if (prop === "visible") {
+        hiddenNodes[value ? "delete" : "add"](n.id);
+        const box = nodes.get(n.id)?.box;
+        if (box) box.style.display = value ? "" : "none";
+      } else if (prop === "text") {
+        n.text = String(value);
+        if (n.type === "input" && n.variable) vars[n.variable] = n.text;
+      } else if (prop === "value" || prop === "max") n[prop] = Number(value) || 0;
+      else if (prop === "color" || prop === "fill") {
+        if (n[prop] !== String(value)) { n[prop] = String(value); dirty = true; }
+      }
     },
+    /** length=文字数(改行は数えない)、lines=行数(空なら0) */
     get(ref: unknown, prop: string) {
       const n = node(ref);
-      return prop === "visible" ? !hiddenNodes.has(n.id) : (n as any)[PROPS[prop]];
+      if (prop === "visible") return !hiddenNodes.has(n.id);
+      if (prop === "text") return textOf(n);
+      if (prop === "length") return [...textOf(n).replace(/\r?\n/g, "")].length;
+      if (prop === "lines") return textOf(n) ? textOf(n).split("\n").length : 0;
+      if (!(PROPS as readonly string[]).includes(prop)) throw new Error(`取得できない項目です: ${prop}`);
+      return n[prop as "value" | "max" | "color" | "fill"];
     },
-    onClick(ref: unknown, fn: () => unknown) {
-      const id = node(ref).id;
-      clicks.set(id, [...(clicks.get(id) ?? []), fn]);
-    },
+    onClick(ref: unknown, fn: () => unknown) { listen(clicks, ref, fn); },
+    onInput(ref: unknown, fn: () => unknown) { listen(inputs, ref, fn); },
+  };
+
+  const fire = (map: typeof clicks, n: UiNode) => {
+    for (const fn of map.get(n.id) ?? []) (fn() as Promise<unknown> | undefined)?.catch?.((e) => actions.error(`${n.name}: ${e}`));
   };
 
   const click = (d: Screen, n: UiNode) => {
     try {
-      for (const fn of clicks.get(n.id) ?? []) (fn() as Promise<unknown> | undefined)?.catch?.((e) => actions.error(`${n.name}: ${e}`));
+      fire(clicks, n);
       if (n.action === "change") api.change(n.target);
       else if (n.action === "show") api.show(n.target);
       else if (n.action === "close") api.close(n.target || d.id);
@@ -178,6 +232,9 @@ export function createGameUi(data: { files: ProjectFile[]; screen: Size; attache
   const visible = () => docs.filter((d) => shown.has(d.id)).sort((a, b) => a.doc.order - b.doc.order);
   function draw() {
     dirty = false;
+    // 入力中の欄は、作り直してもカーソルを保つ
+    const focused = [...nodes].find(([, x]) => x.box.contains(document.activeElement));
+    const caret = focused && (document.activeElement as HTMLInputElement).selectionStart;
     nodes.clear();
     root.replaceChildren(...visible().flatMap((d) => d.doc.layers.filter((l) => !d.hidden.has(l.id)).map((l) =>
       renderLayer(l, data.screen, data.files, (n, box) => {
@@ -187,7 +244,18 @@ export function createGameUi(data: { files: ProjectFile[]; screen: Size; attache
           box.onmousedown = (e) => e.preventDefault(); // キー入力を奪わない
           box.onclick = () => click(d, n);
         }
+        const field = box.querySelector<HTMLInputElement>(":scope > [data-field]");
+        if (field) field.oninput = () => {
+          n.text = field.value;
+          if (n.variable) vars[n.variable] = field.value;
+          try { fire(inputs, n); } catch (e) { actions.error(`${n.name}: ${e}`); }
+        };
       }, vars))));
+    const again = focused && nodes.get(focused[0])?.box.querySelector<HTMLInputElement>(":scope > [data-field]");
+    if (again) {
+      again.focus();
+      if (caret != null) again.setSelectionRange(caret, caret);
+    }
   }
 
   return {
