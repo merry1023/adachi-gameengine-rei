@@ -46,7 +46,7 @@ export function createGameAudio(files: ProjectFile[], info: Record<string, Audio
     /** 今のBGMを止めて切り替える。同じ曲が流れている間は何もしない(毎フレーム呼んでも途切れない) */
     bgm(name: unknown) {
       const file = find(name);
-      if (bgm?.id === file.id && !bgmPaused) return;
+      if (bgm?.id === file.id) return; // 一時停止中も、頭から鳴らし直さない
       bgm?.el.pause();
       bgm = { id: file.id, el: new Audio(url(file)) };
       bgm.el.loop = true;

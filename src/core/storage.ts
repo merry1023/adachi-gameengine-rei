@@ -37,7 +37,8 @@ const ids = new Map<string, string>();
 // 書き込みは順番に行う(古い内容で上書きしないように)
 let queue: Promise<unknown> = Promise.resolve();
 const enqueue = <T>(job: () => Promise<T>) => {
-  const result = queue.then(job);
+  // 別のタブの保存と、使わない素材の掃除が重ならないようにする
+  const result = queue.then(() => (navigator.locks ? navigator.locks.request("easygame-maker", job) : job()) as Promise<T>);
   queue = result.catch(() => {});
   return result;
 };
@@ -144,25 +145,39 @@ export async function listProjects() {
   return all.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+/** どのプロジェクトやバックアップからも使われていない素材の本体を消す */
+function sweep(tx: IDBTransaction) {
+  const all = tx.objectStore("projects").getAll();
+  all.onsuccess = () => {
+    const kept = tx.objectStore("backups").getAll();
+    kept.onsuccess = () => {
+      const left = [...(all.result as Project[]), ...(kept.result as Backup[]).map((b) => b.project)];
+      const used = new Set(left.flatMap((p) => p.files ?? []).map((f) => f.blob));
+      const blobs = tx.objectStore("blobs");
+      const keys = blobs.getAllKeys();
+      keys.onsuccess = () => keys.result.forEach((key) => used.has(key as string) || blobs.delete(key));
+    };
+  };
+}
+
+/** 起動時に呼ぶ。上書きや削除で使わなくなった素材を片付ける */
+export function sweepBlobs() {
+  return enqueue(async () => {
+    const tx = (await open()).transaction(["projects", "blobs", "backups"], "readwrite");
+    const finished = done(tx);
+    sweep(tx);
+    await finished;
+  });
+}
+
 /** プロジェクトを消し、どこからも使われなくなった素材の本体も消す */
 export function deleteProject(id: string) {
   return enqueue(async () => {
     const tx = (await open()).transaction(["projects", "blobs", "backups"], "readwrite");
-    const done_ = done(tx);
-    const projects = tx.objectStore("projects"), blobs = tx.objectStore("blobs");
-    projects.delete(id);
-    const backups = tx.objectStore("backups");
-    backups.delete(rangeOf(id));
-    const all = projects.getAll();
-    all.onsuccess = () => {
-      const kept = backups.getAll();
-      kept.onsuccess = () => {
-        const projectsLeft = [...(all.result as Project[]), ...(kept.result as Backup[]).map((b) => b.project)];
-        const used = new Set(projectsLeft.flatMap((p) => p.files ?? []).map((f) => f.blob));
-        const keys = blobs.getAllKeys();
-        keys.onsuccess = () => keys.result.forEach((key) => used.has(key as string) || blobs.delete(key));
-      };
-    };
-    await done_;
+    const finished = done(tx);
+    tx.objectStore("projects").delete(id);
+    tx.objectStore("backups").delete(rangeOf(id));
+    sweep(tx);
+    await finished;
   });
 }

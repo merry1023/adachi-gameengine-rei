@@ -144,6 +144,13 @@ export function createEditor(project: Project) {
       }
       return copy;
     });
+    // 名前が重ならないように番号を付ける
+    const used = new Set(objects.map((o) => o.name));
+    for (const c of copies) {
+      const base = c.name;
+      for (let n = 2; used.has(c.name); n++) c.name = `${base} ${n}`;
+      used.add(c.name);
+    }
     // 複製したカメラには新しい番号を付ける
     let no = nextCameraNo(objects);
     for (const c of copies) if (c.camera) c.camera.no = no++;

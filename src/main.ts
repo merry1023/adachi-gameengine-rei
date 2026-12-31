@@ -1,5 +1,6 @@
 import { blockContextMenu } from "./editor/windows";
 import { showTooltips } from "./editor/tooltips";
+import { sweepBlobs } from "./core/storage";
 import { getProject, saveProject } from "./core/storage";
 import { allowFolder, folderState, getSource, openFromFolder, setSource, supported } from "./core/backup";
 import { button, confirmDialog, h } from "./editor/dom";
@@ -66,3 +67,4 @@ route();
 
 blockContextMenu();
 showTooltips();
+void sweepBlobs();

@@ -26,6 +26,7 @@ export async function renderHome(root: HTMLElement) {
     } catch {
       alert("読み込めませんでした。easygame-makerで書き出したファイルを選んでください。");
     }
+    file.value = ""; // 同じファイルをもう一度選べるように
   };
 
   const download = (p: Project) => {
