@@ -63,8 +63,19 @@ export function createGameApi(files: ProjectFile[], info: Record<string, AudioIn
     if (key !== "all" && SHAPE_FACES[o.type][key] === undefined) throw new Error(`この図形に「${FACES[key]}」の面はありません`);
     return key;
   };
+  const images = new Map<string, ProjectFile>(); // 画像そのもの(data URL)を渡されたとき用
   const findMedia = (name: unknown) => {
-    const wanted = String(name);
+    const wanted = String(name ?? "");
+    if (!wanted) throw new Error("表示する画像がありません(曲にアルバム画像がない可能性があります)");
+    if (wanted.startsWith("data:image/")) {
+      let made = images.get(wanted);
+      if (!made) {
+        made = { id: `image:${images.size + 1}`, kind: "asset", name: "", data: wanted } as ProjectFile;
+        images.set(wanted, made);
+        files.push(made);
+      }
+      return made;
+    }
     const list = files.filter((f) => ["image", "video"].includes(mediaType(f) ?? "") && f.data);
     const file = list.find((f) => f.name === wanted) ?? list.find((f) => f.name.replace(/\.\w+$/, "") === wanted);
     if (!file) throw new Error(`画像・動画ファイル「${wanted}」がありません`);

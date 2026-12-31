@@ -25,7 +25,14 @@ async function read(data: string): Promise<AudioInfo> {
     image = `data:${picture.format};base64,${btoa(binary)}`;
   }
   const lyrics = (common.lyrics ?? []).map((l: any) => typeof l === "string" ? l : l.text || l.syncText?.map((s: any) => s.text).join("\n") || "");
+  // 時刻付きの歌詞(LRC形式やID3の同期歌詞)。文字のある行を時刻順に並べる
+  const synced = (common.lyrics ?? []).find((l: any) => l.syncText?.length && l.timeStampFormat !== 1) as any;
+  const lines = ((synced?.syncText ?? []) as { text: string; timestamp?: number }[])
+    .filter((s) => Number.isFinite(s.timestamp) && s.text.trim())
+    .map((s): [number, string] => [s.timestamp! / 1000, repair(s.text.trim())])
+    .sort((a, b) => a[0] - b[0]);
   return {
+    lines,
     title: repair(common.title ?? ""),
     artist: repair(common.artists?.join(", ") || common.artist || ""),
     album: repair(common.album ?? ""),

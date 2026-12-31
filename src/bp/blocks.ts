@@ -174,6 +174,8 @@ Blockly.common.defineBlocksWithJsonArray([
   { type: "egm_bgm_skip", message0: "BGMを %1 秒 %2", args0: [value("SEC", "Number"), dropdown("DIR", [["進める", "1"], ["戻す", "-1"]])], colour: 290, ...statement },
   { type: "egm_bgm_seek", message0: "BGMを %1 秒の位置に移動", args0: [value("SEC", "Number")], colour: 290, ...statement },
   { type: "egm_bgm_time", message0: "BGMの再生位置(秒)", output: "Number", colour: 290 },
+  { type: "egm_lyric", message0: "%1 の歌詞 %2 番目の %3", args0: [value("NAME", "String"), value("N", "Number"), dropdown("WHAT", [["時刻(秒)", "lyricTime"], ["直前との差(秒)", "lyricGap"], ["文字", "lyricText"]])], output: null, inputsInline: true, colour: 290 },
+  { type: "egm_lyric_count", message0: "%1 の歌詞のフレーズ数", args0: [value("NAME", "String")], output: "Number", inputsInline: true, colour: 290 },
   { type: "egm_audio_info", message0: "%1 の %2", args0: [value("NAME", "String"), dropdown("KEY", INFO)], output: null, inputsInline: true, colour: 290 },
 ]);
 
@@ -191,6 +193,8 @@ gen.forBlock["egm_bgm_control"] = (b) => `game.audio.${b.getFieldValue("DO")}();
 gen.forBlock["egm_bgm_skip"] = (b) => `game.audio.skipBgm((${arg(b, "SEC")}) * ${b.getFieldValue("DIR")});\n`;
 gen.forBlock["egm_bgm_seek"] = (b) => `game.audio.seekBgm(${arg(b, "SEC")});\n`;
 gen.forBlock["egm_bgm_time"] = () => ["game.audio.bgmTime()", Order.FUNCTION_CALL];
+gen.forBlock["egm_lyric"] = (b) => [`game.audio.${b.getFieldValue("WHAT")}(${name(b)}, ${arg(b, "N", "1")})`, Order.FUNCTION_CALL];
+gen.forBlock["egm_lyric_count"] = (b) => [`game.audio.lyricCount(${name(b)})`, Order.FUNCTION_CALL];
 gen.forBlock["egm_audio_info"] = (b) => [`game.audio.info(${name(b)})[${field(b, "KEY")}]`, Order.MEMBER];
 
 // 音量、色、テキストの揃えとフォント、面の画像・動画

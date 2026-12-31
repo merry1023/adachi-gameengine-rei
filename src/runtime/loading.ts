@@ -2,7 +2,7 @@
 import source from "../../ENGINETIPS.text?raw";
 
 const TIPS = [...source.matchAll(/\{([^{}]*)\}/g)].map((m) => m[1].trim()).filter(Boolean);
-const MIN = 2000; // TIPSを読めるように、最低これだけは表示する(ミリ秒)
+const MIN = 3000; // TIPSを読めるように、最低これだけは表示する(ミリ秒)
 
 /** ロード画面を出して、閉じる関数を返す */
 export function showLoading() {
