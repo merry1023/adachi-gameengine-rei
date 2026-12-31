@@ -94,3 +94,10 @@
 |---|---|
 | 2つの間の距離 | `game.distance(a, b)`(オブジェクトかベクトル) |
 | 対象の方を向く | `game.lookAt(obj, target)` |
+
+## 生成(js)
+| 内容 | js |
+|---|---|
+| 複製(maidとスクリプトも) | `game.clone(obj)` |
+| 基本図形を作る | `game.create("box", x, y, z)`(box / sphere / cylinder / cone / pyramid / plane) |
+| 削除(maidも) | `game.destroy(obj)` |

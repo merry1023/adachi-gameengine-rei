@@ -49,6 +49,11 @@ Blockly.common.defineBlocksWithJsonArray([
   { type: "egm_get", message0: "%1 の %2 %3", args0: [target, dropdown("PROP", [["位置", "position"], ["回転(度)", "rotation"], ["拡大率", "scale"]]), dropdown("AXIS", AXES)], output: "Number", inputsInline: true, colour: 210 },
   { type: "egm_distance", message0: "%1 と %2 の距離 ㍍⊃", args0: [value("A"), value("B")], output: "Number", inputsInline: true, colour: 210 },
   { type: "egm_look_at", message0: "%1 を %2 の方に向ける", args0: [target, value("TO")], colour: 210, ...statement },
+  { type: "egm_clone", message0: "%1 を複製する", args0: [target], colour: 120, ...statement },
+  { type: "egm_cloned", message0: "%1 を複製したもの", args0: [target], output: "Object", colour: 120 },
+  { type: "egm_create", message0: "%1 を X %2 Y %3 Z %4 ㍍⊃ に作る", args0: [dropdown("SHAPE", [["立方体", "box"], ["球", "sphere"], ["円柱", "cylinder"], ["円錐", "cone"], ["三角錐", "pyramid"], ["平面", "plane"]]), value("X", "Number"), value("Y", "Number"), value("Z", "Number")], colour: 120, ...statement },
+  { type: "egm_created", message0: "X %2 Y %3 Z %4 ㍍⊃ に作った %1", args0: [dropdown("SHAPE", [["立方体", "box"], ["球", "sphere"], ["円柱", "cylinder"], ["円錐", "cone"], ["三角錐", "pyramid"], ["平面", "plane"]]), value("X", "Number"), value("Y", "Number"), value("Z", "Number")], output: "Object", inputsInline: true, colour: 120 },
+  { type: "egm_destroy", message0: "%1 を削除する", args0: [target], colour: 120, ...statement },
   { type: "egm_visible", message0: "%1 を %2", args0: [target, dropdown("ON", [["表示する", "true"], ["隠す", "false"]])], colour: 210, ...statement },
   { type: "egm_set_prop", message0: "%1 の %2 を %3 にする", args0: [target, dropdown("PROP", [["名前", "name"], ["色", "color"], ["視野角", "fov"], ["平行投影", "ortho"], ["映る縦の長さ", "size"], ["ミュート", "muted"], ["距離で音量を変える", "falloff"]]), value("VALUE")], colour: 210, ...statement },
   { type: "egm_get_prop", message0: "%1 の %2", args0: [target, dropdown("PROP", [...[["名前", "name"], ["色", "color"], ["視野角", "fov"], ["平行投影", "ortho"], ["映る縦の長さ", "size"], ["ミュート", "muted"], ["距離で音量を変える", "falloff"]], ["カメラ番号", "cameraNo"]])], output: null, inputsInline: true, colour: 210 },
@@ -92,6 +97,12 @@ gen.forBlock["egm_get"] = (b) => {
 };
 gen.forBlock["egm_distance"] = (b) => [`game.distance(${arg(b, "A", "obj")}, ${arg(b, "B", "obj")})`, Order.FUNCTION_CALL];
 gen.forBlock["egm_look_at"] = (b) => `game.lookAt(${object(b)}, ${arg(b, "TO", "obj")});\n`;
+gen.forBlock["egm_clone"] = (b) => `game.clone(${object(b)});\n`;
+gen.forBlock["egm_cloned"] = (b) => [`game.clone(${object(b)})`, Order.FUNCTION_CALL];
+const creation = (b: Blockly.Block) => `game.create('${b.getFieldValue("SHAPE")}', ${vector(b).join(", ")})`;
+gen.forBlock["egm_create"] = (b) => `${creation(b)};\n`;
+gen.forBlock["egm_created"] = (b) => [creation(b), Order.FUNCTION_CALL];
+gen.forBlock["egm_destroy"] = (b) => `game.destroy(${object(b)});\n`;
 gen.forBlock["egm_visible"] = (b) => `${object(b)}.visible = ${b.getFieldValue("ON")};\n`;
 gen.forBlock["egm_set_prop"] = (b) => `${object(b)}.${b.getFieldValue("PROP")} = ${arg(b, "VALUE")};\n`;
 gen.forBlock["egm_get_prop"] = (b) => [`${object(b)}.${b.getFieldValue("PROP")}`, Order.MEMBER];
