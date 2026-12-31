@@ -4,14 +4,23 @@ import type { ProjectFile } from "../core/files";
 import { button, dialog, h } from "../editor/dom";
 import { createAddMenu } from "./addmenu";
 import { catalog, type Assets } from "./catalog";
-import { generate } from "./compile";
+import { generate, UNUSABLE_MESSAGE, unusableName } from "./compile";
+import { createMultiSelect } from "./multiselect";
 import "./blocks";
 import { setUiFiles } from "./uiblocks";
 
 // 変数名の入力は、ブラウザ標準の入力欄ではなくエディタのダイアログを使う
 Blockly.dialog.setPrompt((message, initial, done) => {
   const input = h("input", { value: initial, maxLength: 60 });
-  void dialog(message, "決定", h("label", {}, "名前", input)).then((ok) => done(ok ? input.value : null));
+  const warning = h("p", { className: "name-warning", role: "alert", hidden: true }, `⚠️ ${UNUSABLE_MESSAGE}`);
+  const check = () => {
+    const bad = unusableName(input.value);
+    warning.hidden = !bad;
+    input.setCustomValidity(bad ? UNUSABLE_MESSAGE : ""); // 決定できないようにする
+  };
+  input.oninput = check;
+  check();
+  void dialog(message, "決定", h("label", {}, "名前", input), warning).then((ok) => done(ok ? input.value : null));
 });
 
 // テーマは同じ名前で2回登録できないので、ここで1回だけ作る
@@ -93,11 +102,21 @@ export function createBpView(element: HTMLElement, file: ProjectFile, onChange: 
     broken = true;
     bar.replaceChildren(h("span", { className: "note" }, "このbpファイルは読み込めませんでした(内容は変更しません)。"));
   }
+  /** 使えない名前の変数があるブロックには、警告マークを付ける(前に作ったファイル向け) */
+  const warnNames = () => {
+    for (const block of ws.getAllBlocks(false)) {
+      const names = block.getVarModels().map((v) => v.getName());
+      if (names.length) block.setWarningText(names.some(unusableName) ? UNUSABLE_MESSAGE : null);
+    }
+  };
+  warnNames();
+  const multi = createMultiSelect(ws, stage);
   ws.clearUndo();
   ws.addChangeListener(Blockly.Events.disableOrphans);
   ws.addChangeListener((e) => {
     if (broken || e.isUiEvent) return;
     showCode();
+    warnNames();
     const next = JSON.stringify(Blockly.serialization.workspaces.save(ws));
     if (next === file.code) return;
     file.code = next; // 再生にすぐ反映する
@@ -120,6 +139,7 @@ export function createBpView(element: HTMLElement, file: ProjectFile, onChange: 
     hide() { menu.close(); Blockly.hideChaff(); },
     destroy() {
       flush();
+      multi.dispose();
       observer.disconnect();
       menu.dispose();
       Blockly.hideChaff();

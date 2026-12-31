@@ -247,3 +247,15 @@ gen.forBlock["egm_media_seek"] = (b) => `game.media.seek(${object(b)}, ${arg(b, 
 gen.forBlock["egm_media_volume"] = (b) => `game.media.volume(${object(b)}, ${arg(b, "VALUE", "100")});\n`;
 gen.forBlock["egm_media_flag"] = (b) => `game.media.${choice(b, "KEY")}(${object(b)}, ${choice(b, "ON")});\n`;
 gen.forBlock["egm_media_get"] = (b) => call(`game.media.${choice(b, "KEY")}(${object(b)})`);
+
+// 繰り返し全部に「実行中でも次を始める」チェックを付ける(変換はcompile.ts)
+export const LOOPS = ["controls_repeat", "controls_repeat_ext", "controls_whileUntil", "controls_for", "controls_forEach"];
+for (const type of LOOPS) {
+  const definition = Blockly.Blocks[type];
+  const init = definition.init as (this: Blockly.Block) => void;
+  definition.init = function (this: Blockly.Block) {
+    init.call(this);
+    this.appendDummyInput("AGAIN_ROW").appendField("実行中でも次を始める").appendField(new Blockly.FieldCheckbox(false), "AGAIN");
+    this.moveInputBefore("AGAIN_ROW", "DO");
+  };
+}

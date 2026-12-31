@@ -47,7 +47,7 @@ aside > label input, aside > label select, aside > label textarea, aside section
 aside > label textarea { resize:vertical; }
 aside > label input[type=checkbox] { width:auto; }
 .row { display:flex; gap:6px; margin-top:14px; }
-.content { grid-column:1 / -1; display:flex; flex-direction:column; min-height:0; background:var(--panel); border-top:1px solid var(--line); }
+.content { display:flex; flex-direction:column; min-height:0; background:var(--panel); border-top:1px solid var(--line); }
 .crumbs { display:flex; gap:4px; flex:1; flex-wrap:wrap; }
 .tiles { flex:1; overflow:auto; display:flex; flex-wrap:wrap; gap:8px; align-content:flex-start; padding:8px; }
 .menu { position:fixed; z-index:20; display:grid; width:160px; background:var(--panel); border:1px solid var(--line); border-radius:4px; }
@@ -61,10 +61,10 @@ h3 { font-size:14px; margin:16px 0 4px; }
 .console { height:14vh; overflow:auto; margin:0; padding:4px 8px; list-style:none; border:1px solid var(--line); font:13px/1.5 monospace; }
 .console li { display:block; padding:0; border:0; white-space:pre-wrap; }
 .editor { flex:1; min-height:0; display:grid; grid-template-columns:var(--l,min(var(--nav-w,200px),35vw)) minmax(0,1fr) var(--r,min(var(--aside-w,240px),35vw));
-  grid-template-rows:auto minmax(0,1fr) var(--b,min(var(--content-h,190px),60vh)); grid-template-areas:"menu menu menu" "nav main aside" "content content content"; }
+  grid-template-rows:auto minmax(0,1fr) var(--b,min(var(--content-h,190px),60vh)); grid-template-areas:"menu menu menu" "nav main aside" "content content aside"; }
 .editor > nav { grid-area:nav; } .editor > section { grid-area:main; display:flex; flex-direction:column; min-width:0; min-height:0; }
 .editor > aside { grid-area:aside; } .editor > .content { grid-area:content; }
-.editor.swap { grid-template-columns:var(--r,min(var(--aside-w,240px),35vw)) minmax(0,1fr) var(--l,min(var(--nav-w,200px),35vw)); grid-template-areas:"menu menu menu" "aside main nav" "content content content"; }
+.editor.swap { grid-template-columns:var(--r,min(var(--aside-w,240px),35vw)) minmax(0,1fr) var(--l,min(var(--nav-w,200px),35vw)); grid-template-areas:"menu menu menu" "aside main nav" "aside content content"; }
 .editor.no-nav { --l:0px; } .editor.no-aside { --r:0px; } .editor.no-content { --b:0px; }
 .editor > [hidden], .pane[hidden], .code[hidden], .content[hidden] { display:none; }
 .menubar { grid-area:menu; display:flex; flex-wrap:wrap; gap:2px; padding:2px 8px; background:var(--panel); border-bottom:1px solid var(--line); }
@@ -177,3 +177,23 @@ body.play-window { margin:0; padding:0; height:100vh; overflow:hidden; display:b
 .play-overlay a { color:#8cf; word-break:break-all; }
 .play-overlay .url { user-select:all; word-break:break-all; font-size:1.2em; }
 .play-overlay button { color:#000; background:#fff; }
+
+
+/* コンテンツの検索欄は、タブの列の右端 */
+.content > .tabs input[type=search] { margin-left:auto; width:min(260px,45%); min-width:0; padding:0 8px; }
+.content > .tabs input[type=search][hidden] { display:none; }
+.name-warning { color:var(--danger); margin:8px 0 0; font-weight:700; }
+.name-warning[hidden] { display:none; }
+/* ブロックの複数選択 */
+.bp-marquee { position:absolute; z-index:70; border:1px dashed var(--accent); background:#6ea0ee22; pointer-events:none; }
+.egm-multi > .blocklyPath { stroke:#ffd000; stroke-width:4px; }
+/* 各ウィンドウの名前の帯 */
+.editor > nav::before, .editor > aside::before, .editor > section::before, .editor > .content::before, .editor.detached > .pane::before {
+  display:block; flex:none; padding:1px 10px; font-size:12px; font-weight:700; background:var(--bg); border-bottom:1px solid var(--line); }
+.editor > nav::before { content:"オブジェクト一覧"; }
+.editor > nav[data-title]::before { content:attr(data-title); }
+.editor > aside::before { content:"インスペクタ"; }
+.editor > section::before { content:attr(data-title); }
+.editor > .content::before { content:"コンテンツ"; }
+.editor.detached > .pane::before { content:"3Dビュー"; }
+.editor > nav::before, .editor > aside::before { position:sticky; top:-10px; z-index:1; margin:-10px -10px 8px; }
