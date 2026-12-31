@@ -1,5 +1,5 @@
 import { createCamera, createObject, nextCameraNo, isSceneObject, SHAPES, type SceneObject, type Shape, type Vec3 } from "../core/scene";
-import { ancestors, canBeMaster, cleanMasters, daughter, setMaster, withMaids } from "../core/hierarchy";
+import { ancestors, canBeMaster, cleanMasters, generation, setMaster, withMaids } from "../core/hierarchy";
 import type { Project } from "../core/project";
 import { saveProject } from "../core/storage";
 import { attachBox } from "./attach";
@@ -177,19 +177,15 @@ export function createEditor(project: Project) {
     else report(master ? "親子にしました" : "解雇しました");
   };
   const dismiss = () => assign(chosen().filter((o) => o.master).map((o) => o.id));
-  /** 孕めオラァ！: maidに子を増やす(masterから見ると孫) */
+  /** 孕めオラァ！: maidとの子を増やす。子はmasterの子になる(maidと同じ世代) */
   const breed = (maid: SceneObject) => {
     const child = structuredClone(maid);
     child.id = crypto.randomUUID();
-    child.master = maid.id;
-    child.position = [1, 0, 0];
-    child.rotation = [0, 0, 0];
-    child.scale = [1, 1, 1];
+    child.position[0] += 1; // masterは同じなので、maidの隣に置く
     delete child.group;
     if (child.camera) child.camera.no = nextCameraNo(objects);
-    const index = objects.filter((o) => o.master === maid.id).length;
     commit([...objects, numbered(child)], [child.id]);
-    report(`ご懐妊: ${maid.name}に${daughter(index)}が生まれました`);
+    report(`ご懐妊: gen${generation(objects, child.id)}の子が生まれました`);
   };
 
   const toggleMute = () => {
@@ -381,8 +377,9 @@ export function createEditor(project: Project) {
 
   const OBJECT_DRAG = "application/x-egm-object";
   function renderList() {
-    const item = (o: SceneObject, rank?: string): HTMLLIElement => {
-      const b = button(rank ? `${rank} ${o.name}` : o.name, () => {});
+    const item = (o: SceneObject): HTMLLIElement => {
+      const gen = generation(objects, o.id);
+      const b = button(gen > 1 ? `gen${gen} ${o.name}` : o.name, () => {});
       b.onclick = (e) => pick([o.id], e.shiftKey, true);
       b.oncontextmenu = (e) => { e.preventDefault(); context(o.id, e.clientX, e.clientY); };
       b.ariaPressed = String(selected.includes(o.id));
@@ -397,12 +394,11 @@ export function createEditor(project: Project) {
         assign(selected.includes(id) && !selected.includes(o.id) ? selected : [id], o.id);
       };
       const maids = objects.filter((x) => x.master === o.id);
-      return h("li", {}, b, ...(maids.length ? [h("ul", { className: "children" }, ...nodes(maids, true))] : []));
+      return h("li", {}, b, ...(maids.length ? [h("ul", { className: "children" }, ...nodes(maids))] : []));
     };
     let number = 0;
     /** 同じmasterを持つ兄弟を並べる。グループは兄弟の中でまとめる */
-    function nodes(siblings: SceneObject[], maids: boolean): HTMLLIElement[] {
-      const rank = (o: SceneObject) => (maids ? daughter(siblings.indexOf(o)) : undefined);
+    function nodes(siblings: SceneObject[]): HTMLLIElement[] {
       const groups = new Map<string, SceneObject[]>();
       for (const o of siblings) if (o.group) groups.set(o.group, [...(groups.get(o.group) ?? []), o]);
       // 1個だけ残ったグループは表示しない
@@ -412,11 +408,11 @@ export function createEditor(project: Project) {
         const head = button(`📦 グループ${++number}`, () => {});
         head.onclick = (e) => pick(ids, e.shiftKey, true);
         head.oncontextmenu = (e) => { e.preventDefault(); select(ids); objectMenu(e.clientX, e.clientY); };
-        return h("li", {}, head, h("ul", { className: "children" }, ...members.map((o) => item(o, rank(o)))));
+        return h("li", {}, head, h("ul", { className: "children" }, ...members.map(item)));
       });
-      return [...grouped, ...siblings.filter((o) => !groups.has(o.group!)).map((o) => item(o, rank(o)))];
+      return [...grouped, ...siblings.filter((o) => !groups.has(o.group!)).map(item)];
     }
-    list.replaceChildren(...nodes(objects.filter((o) => !o.master), false));
+    list.replaceChildren(...nodes(objects.filter((o) => !o.master)));
   }
 
   function render() {
