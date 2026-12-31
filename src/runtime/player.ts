@@ -1,3 +1,4 @@
+import { showLoading } from "./loading";
 import { createObject, nextCameraNo, SHAPES, type Shape } from "../core/scene";
 // サンドボックスiframe内で動くゲーム本体(書き出しでも使う予定)
 import { createInput } from "./input";
@@ -46,6 +47,8 @@ const worldOf = (p: Point) => {
   if (!p) throw new Error("対象のオブジェクトがありません");
   return p instanceof THREE.Object3D ? p.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(p.x, p.y, p.z);
 };
+
+let hideLoading = async () => {};
 
 async function run(data: GameData) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -317,6 +320,7 @@ async function run(data: GameData) {
     instances.slice(first).forEach((s) => call(s, "start"));
   };
   await Promise.all(meshes.map((m) => m.userData.ready)); // モデルがそろってから始める
+  await hideLoading();
   instances.forEach((s) => call(s, "start"));
   // カメラのオブジェクトをスクリプトで動かすと、視点も動く
   const follow = () => {
@@ -396,6 +400,7 @@ let started = false;
 addEventListener("message", (e) => {
   if (!fromEditor(e) || started || !e.data?.egmData) return;
   started = true;
-  run(e.data.egmData).catch((error) => send("error", String(error)));
+  hideLoading = showLoading();
+  run(e.data.egmData).catch((error) => { void hideLoading(); send("error", String(error)); });
 });
 send("ready");
