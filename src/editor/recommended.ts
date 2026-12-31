@@ -1,9 +1,9 @@
 // 再生ウィンドウ側で行う「エンジン開発者のおすすめ」。ゲーム画面(sandbox)からはページを開けないため
-import { ABE_URL, RICKROLL_URL, TRIAL_POST, TRIAL_SITES } from "../core/recommended";
+import { ABE_URL, TRIAL_POST, TRIAL_SITES } from "../core/recommended";
 import type { GameData } from "../runtime/player";
 
 // プロジェクトに取り込んだ動画のうち、ファイル名で対応させるもの
-const LOCAL = { rickroll: "never gonna give you up", trial: "ディアボロ" };
+const LOCAL = { trial: "ディアボロ" };
 
 export function createRecommended(win: Window, focusGame: () => void, data: GameData) {
   const doc = win.document;
@@ -47,7 +47,7 @@ export function createRecommended(win: Window, focusGame: () => void, data: Game
 
   return (kind: string, value: string) => {
     if (kind === "rickroll" || kind === "trial") {
-      // 再生するのは取り込んだ動画だけ(埋め込みは使わない)。URLは動画に重ねて並べる
+      // リックロールは公式のYouTube、試練は取り込んだ動画(なければ元の投稿の埋め込み)。URLは上に重ねる
       const key = kind === "trial" ? kind : value;
       if (shown?.key === key) return;
       const links: [string, string][] = kind === "trial"
@@ -59,14 +59,14 @@ export function createRecommended(win: Window, focusGame: () => void, data: Game
         item.append(link(url));
         return item;
       }));
-      // URLを指定したリックロールは、別の動画なのでリンクだけ出す
-      const video = kind === "trial" ? videos.trial : value === RICKROLL_URL ? videos.rickroll : undefined;
-      const missing = node("p", { textContent: `動画フォルダの${kind === "trial" ? "ディアボロ" : "リックロール"}の動画を、プロジェクトに取り込むと再生できます。` });
-      show(key, video ?? missing, list);
-      if (video) {
-        start(video);
-        doc.documentElement.requestFullscreen().catch(() => {}); // 止められても、ウィンドウいっぱいには表示される
-      }
+      const embed = (src: string) => node("iframe", { title: "動画", className: "play-video", src, allow: "autoplay; fullscreen; encrypted-media", referrerPolicy: "strict-origin-when-cross-origin" });
+      const id = value.match(/^https?:\/\/(?:(?:www\.|m\.)?youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/)?.[1];
+      const video = kind === "trial"
+        ? videos.trial ?? embed(`https://platform.twitter.com/embed/Tweet.html?id=${TRIAL_POST.split("/").pop()}&theme=dark`)
+        : id ? embed(`https://www.youtube.com/embed/${id}?autoplay=1`) : undefined;
+      show(key, ...(video ? [video] : []), list);
+      if (kind === "trial" && videos.trial) start(videos.trial);
+      if (video) doc.documentElement.requestFullscreen().catch(() => {}); // 止められても、ウィンドウいっぱいには表示される
     } else if (kind === "abe") {
       if (win.performance.now() - opened < 2000) return;
       opened = win.performance.now();
