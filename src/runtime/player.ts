@@ -1,4 +1,5 @@
 // サンドボックスiframe内で動くゲーム本体(書き出しでも使う予定)
+import { createInput } from "./input";
 import * as THREE from "three";
 import type { ProjectFile } from "../core/files";
 import type { SceneObject } from "../core/scene";
@@ -63,10 +64,7 @@ async function run(data: GameData) {
   addEventListener("resize", resize);
   resize();
 
-  const held = new Set<string>();
-  addEventListener("keydown", (e) => { held.add(e.code); e.preventDefault(); });
-  addEventListener("keyup", (e) => held.delete(e.code));
-  addEventListener("blur", () => held.clear());
+  const input = createInput(renderer.domElement);
   addEventListener("contextmenu", (e) => e.preventDefault());
 
   const byMaster = (id: string) => meshes[data.objects.findIndex((o) => o.id === id)];
@@ -117,7 +115,14 @@ async function run(data: GameData) {
     wait: (seconds: number) => new Promise<void>((resolve) => timers.push({ at: elapsed + Math.max(0, Number(seconds) || 0), resolve })),
     audio: createGameAudio(data.files, data.audioInfo),
     struct: (name: string) => createStruct(data.files, String(name)),
-    input: { isDown: (code: string) => held.has(code) },
+    input,
+    screen: {
+      get width() { return innerWidth; },
+      get height() { return innerHeight; },
+      get isFullscreen() { return !!document.fullscreenElement; },
+      /** ブラウザはキーやクリックの直後しか許可しない。成否を返す */
+      fullscreen: () => document.documentElement.requestFullscreen().then(() => true, () => false),
+    },
     find: (name: string) => scene.getObjectByName(name),
     log: (...args: unknown[]) => send("log", args.map(String).join(" ")),
     flowLog: createFlowLog(),
@@ -187,6 +192,7 @@ async function run(data: GameData) {
     }
     sounds.update(camera, (id) => byId.get(id));
     renderer.render(scene, camera);
+    input.endFrame();
   });
 }
 

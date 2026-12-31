@@ -4,7 +4,7 @@ import { button, h } from "./dom";
 export function play(data: GameData, screen: { width: number; height: number }, onClose: () => void, onLog: (text: string, error: boolean, place?: ErrorPlace) => void) {
   const frame = h("iframe", { title: "ゲーム画面" });
   frame.setAttribute("sandbox", "allow-scripts"); // allow-same-originは付けない
-  frame.allow = "autoplay"; // 環境音を鳴らす
+  frame.allow = "autoplay; fullscreen"; // 環境音と全画面表示
   frame.style.aspectRatio = `${screen.width} / ${screen.height}`;
   frame.style.width = `min(100%, ${(62 * screen.width) / screen.height}vh)`;
   frame.srcdoc = `<!doctype html><meta charset="utf-8"><style>body{margin:0;overflow:hidden}canvas{display:block}</style>
