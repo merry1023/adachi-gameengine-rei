@@ -1,7 +1,7 @@
 // ブロック(.bp)からJavaScriptへの一方通行の変換
 import * as Blockly from "blockly/core";
 import { javascriptGenerator as gen, Order } from "blockly/javascript";
-import "./blocks";
+import { LOOPS } from "./blocks";
 
 // 「秒待つ」を使うbpでは、関数をasyncにして呼び出し側で待つ
 let waiting = false;
@@ -11,8 +11,30 @@ gen.forBlock["procedures_callreturn"] = (block, generator) => {
   return waiting ? [`(await ${code})`, Order.ATOMIC] : [code, order];
 };
 
+// 繰り返しにチェックがあれば、終わりを待たずに下へ進む。次のフレームでは重ねて始まる
+for (const type of LOOPS) {
+  const loop = gen.forBlock[type];
+  if (!loop) continue;
+  gen.forBlock[type] = (block, generator) => {
+    const code = loop(block, generator) as string;
+    if (!waiting || block.getFieldValue("AGAIN") !== "TRUE") return code;
+    // 数える変数は回ごとに分ける(共有すると、次の回が数え直して終わらなくなる)
+    const id = block.getFieldValue("VAR") as string | null;
+    const name = id ? gen.getVariableName(id) : "";
+    return `detach(async (${name}) => {\n${code}}${name && `, ${name}`});\n`;
+  };
+}
+
+// 変数名にできない言葉(JavaScriptの予約語と、生成するコードが使う名前)
+const UNUSABLE = new Set(("break case catch class const continue debugger default delete do else enum export extends false finally for function " +
+  "if implements import in instanceof interface let new null package private protected public return static super switch this throw true try " +
+  "typeof var void while with yield await arguments eval undefined NaN Infinity " +
+  "obj game dt egmBlock loops need guard start update o g t p running detach crashed").split(" "));
+export const UNUSABLE_MESSAGE = "その変数名は使えないんだ。すまない(>_<)。";
+export const unusableName = (name: string) => UNUSABLE.has(name.trim()) || /^running\d+$/.test(name.trim());
+
 // 生成するコードが使う名前は、ユーザーの変数名・関数名に使わせない
-gen.addReservedWords("obj,game,dt,egmBlock,loops,need,guard,start,update,o,g,t,running");
+gen.addReservedWords("obj,game,dt,egmBlock,loops,need,guard,start,update,o,g,t,p,running,detach,crashed");
 gen.INFINITE_LOOP_TRAP = "guard();\n"; // 終わらない繰り返しで画面が固まらないように
 
 const HEADER = `// bpファイルから自動生成
@@ -23,6 +45,11 @@ function need(target) {
 }
 function guard() {
   if (++loops > 100000) throw new Error("繰り返しが多すぎるので止めました");
+}
+// 待たずに進めた繰り返しのエラーは、次のフレームで知らせる
+let crashed = null;
+function detach(run, ...args) {
+  run(...args).catch((error) => { crashed ??= { error, block: typeof egmBlock === "string" ? egmBlock : "" }; });
 }
 `;
 
@@ -61,6 +88,11 @@ ${events.map(([method, ref, body]) => `  if (${ref}) g.ui.${method}(${ref}, ${wa
 
 function update(o, g, t) {
   ${enter} dt = t; loops = 0;
+  if (crashed) {
+    const { error${mark ? ", block" : ""} } = crashed;
+    crashed = null;
+${mark ? "    egmBlock = block;\n" : ""}    throw error;
+  }
 ${updateBody}}
 `);
 }

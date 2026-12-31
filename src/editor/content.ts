@@ -163,17 +163,18 @@ export function createContent(o: Options) {
 
   grid.oncontextmenu = (e) => showMenu(e, newItems);
   const files = h("div", { className: "content-files" },
-    h("div", { className: "toolbar" }, button("＋", () => {}), button("インポート", () => picker.click()), path, search), grid);
+    h("div", { className: "toolbar" }, button("＋", () => {}), button("インポート", () => picker.click()), path), grid);
   const logs = createLogView((place) => o.jump(place));
   const select = (log: boolean) => {
     files.hidden = log;
+    search.hidden = log;
     logs.element.hidden = !log;
     filesTab.classList.toggle("primary", !log);
     logTab.classList.toggle("primary", log);
   };
   const filesTab = button("コンテンツ", () => select(false));
   const logTab = button("ログ", () => select(true));
-  const element = h("div", { className: "content" }, h("div", { className: "tabs" }, filesTab, logTab), files, logs.element, menu, picker);
+  const element = h("div", { className: "content" }, h("div", { className: "tabs" }, filesTab, logTab, search), files, logs.element, menu, picker);
   select(false);
   element.ondragover = (e) => e.dataTransfer?.types.includes("Files") && e.preventDefault();
   element.ondrop = (e) => {

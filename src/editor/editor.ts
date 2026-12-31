@@ -563,11 +563,14 @@ export function createEditor(project: Project) {
   const tabs = h("div", { className: "tabs" });
   const scenePane = h("div", { className: "pane" }, toolbar, viewport.element);
   const codePane = h("div", { className: "pane", hidden: true });
+  const main = h("section");
+  main.dataset.title = "3Dビュー";
   interface View { panels?: { list: HTMLElement; props: HTMLElement }; element: HTMLElement; focus(): void; destroy(): void; hide?(): void; show?(): void; reveal?(place: { line?: number; block?: string }): void; unsaved?(): boolean }
   const open = new Map<string, View>();
   let current: string | undefined;
   const show = (id?: string) => {
     current = id;
+    main.dataset.title = id ? "エディタ" : "3Dビュー";
     const inScene = !id || detached.has("scene"); // 別ウィンドウの3Dビューは常に表示
     sounds.setPaused(!inScene);
     if (!inScene) viewport.stopEdit();
@@ -582,6 +585,7 @@ export function createEditor(project: Project) {
     }
     renderTabs();
     const ui = panels();
+    nav.dataset.title = ui ? "レイヤー" : "オブジェクト一覧";
     nav.replaceChildren(...(ui ? [ui.list] : [levelBar, adder, list]));
     renderInspector();
     if (id) open.get(id)!.focus();
@@ -631,6 +635,7 @@ export function createEditor(project: Project) {
   const bpView = (f: ProjectFile): View => {
     const element = h("div", { className: "preview bp" }, h("p", { className: "note" }, "読み込み中…"));
     let inner: Omit<View, "element"> | undefined, closed = false;
+    let wanted: { block?: string } | undefined; // 読み込み中に頼まれたエラーの場所
     import("../bp/view").then(({ createBpView }) => {
       if (closed) return;
       inner = createBpView(element, f, () => { save(); content.render(); }, () => void exportJs(f), () => ({
@@ -638,9 +643,11 @@ export function createEditor(project: Project) {
         sounds: files.filter((x) => mediaType(x) === "audio").map((x) => x.name),
         media: files.filter((x) => mediaType(x) === "image" || mediaType(x) === "video").map((x) => x.name),
       }), () => files);
+      if (wanted) inner.reveal?.(wanted);
     }).catch(() => element.replaceChildren(h("p", { className: "note" }, "読み込めませんでした。ページを再読み込みしてください。")));
     return {
       element,
+      reveal: (place) => { if (inner) inner.reveal?.(place); else wanted = place; },
       focus: () => inner?.focus(),
       hide: () => inner?.hide?.(),
       destroy() { closed = true; inner?.destroy(); element.remove(); },
@@ -832,8 +839,9 @@ export function createEditor(project: Project) {
   }, "primary");
   playMenu.ariaLabel = "再生方法を選ぶ";
   menubar.append(h("span", { className: "play-split" }, button("▶ 再生", () => void startPlay(), "primary"), playMenu));
+  main.append(tabs, scenePane, placeholder, codePane);
   const element = h("div", { className: "editor" }, popup.element, menubar,
-    nav, h("section", {}, tabs, scenePane, placeholder, codePane), inspector, content.element);
+    nav, main, inspector, content.element);
   const splitters = createSplitters(element, { nav, aside: inspector, content: content.element });
   render();
   content.render();
