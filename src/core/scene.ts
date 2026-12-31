@@ -48,6 +48,7 @@ export interface SceneObject {
   group?: string;
   master?: string; // 親オブジェクトのID
   locked?: boolean; // クラフトワーク(固定)
+  memo?: string; // 制作メモ(ゲームには表示しない)
   camera?: CameraData;
   text?: TextData;
   faces?: Partial<Record<Face, string>>; // 面に表示する画像・動画の素材ID
@@ -87,5 +88,6 @@ export function isSceneObject(o: any): o is SceneObject {
     (o.geometry === undefined || isMeshData(o.geometry)) && (o.faces === undefined || (typeof o.faces === "object" && o.faces !== null)) &&
     (o.master === undefined || typeof o.master === "string") &&
     (o.locked === undefined || typeof o.locked === "boolean") &&
+    (o.memo === undefined || typeof o.memo === "string") &&
     typeof o.color === "string" && isVec3(o.position) && isVec3(o.rotation) && isVec3(o.scale);
 }

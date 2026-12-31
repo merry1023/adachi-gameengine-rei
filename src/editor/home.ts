@@ -24,7 +24,7 @@ export async function renderHome(root: HTMLElement) {
       await saveProject(parseProject(await file.files![0].text()));
       refresh();
     } catch {
-      alert("読み込めませんでした。easygame-makerで書き出したファイルを選んでください。");
+      alert("読み込めませんでした。🐾STAND Engine-零で書き出したファイルを選んでください。");
     }
     file.value = ""; // 同じファイルをもう一度選べるように
   };
@@ -56,7 +56,7 @@ export async function renderHome(root: HTMLElement) {
       }, "danger")));
 
   root.replaceChildren(
-    h("header", {}, h("h1", {}, "easygame-maker"),
+    h("header", {}, h("h1", {}, "🐾STAND Engine-零"),
       button("アカウント", () => void dialog("アカウント", "閉じる",
         h("p", {}, "ログインは今後対応します。今はプロジェクトがこのブラウザ内に保存されます。")))),
     h("main", { className: "home" },

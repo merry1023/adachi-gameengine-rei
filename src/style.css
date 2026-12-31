@@ -206,3 +206,9 @@ body.play-window { margin:0; padding:0; height:100vh; overflow:hidden; display:b
 .popup-gate { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; font-size:1.1em; text-align:center; }
 .popup-gate button { color:#000; background:#fff; }
 .play-overlay iframe.play-video { border:0; }
+/* インスペクタが狭いときは、X/Y/Zの入力欄を縦に並べる */
+.editor > aside, .detached > aside { container-type:inline-size; }
+@container (max-width:240px) { aside fieldset { grid-template-columns:1fr; } }
+.save-state { margin-left:auto; align-self:center; padding:0 8px; font-size:12px; opacity:.75; white-space:nowrap; }
+.menubar > .save-state + .play-split { margin-left:0; }
+.asset-dialog { width:min(480px, 92vw); }

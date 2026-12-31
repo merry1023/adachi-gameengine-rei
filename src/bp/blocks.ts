@@ -1,4 +1,4 @@
-// easygame-maker用のブロックと、そのJavaScriptへの変換
+// 🐾STAND Engine-零用のブロックと、そのJavaScriptへの変換
 import * as Blockly from "blockly/core";
 import "blockly/blocks";
 import * as ja from "blockly/msg/ja";
