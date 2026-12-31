@@ -1,4 +1,5 @@
 // 追加メニューの中身。categoryは何段でも入れ子にできる
+import { randomGreeting } from "../core/greetings";
 import { RICKROLL_URL } from "../core/recommended";
 import * as Blockly from "blockly/core";
 import type { ProjectFile } from "../core/files";
@@ -209,7 +210,7 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
       item("リックロール", "egm_rickroll", { inputs: { URL: str(RICKROLL_URL) } }),
       item("これは「試練」だ", "egm_trial"),
       item("阿部寛のホームページ", "egm_abe"))),
-    folder("ログ", item("ログを出す。", "egm_log", { inputs: { TEXT: str("こんにちは") } }),
+    folder("ログ", item("ログを出す。", "egm_log", { inputs: { TEXT: str(randomGreeting()) } }),
       item("ログ米を流す。", "egm_flow_log", { inputs: { TEXT: str("草") } })),
   ];
 }

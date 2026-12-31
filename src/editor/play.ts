@@ -46,10 +46,17 @@ export function play(win: Window, data: GameData, onClose: () => void, onLog: (t
   };
   const command = (egmDev: string, value?: unknown) => frame.contentWindow?.postMessage({ egmDev, value }, "*");
   const vars = el("ul"), objects = el("ul"), info = el("p"), levels = el("select");
-  const pause = button("一時停止", () => command("pause"));
+  const pause = el("input"), stopped = el("p");
+  pause.type = "checkbox";
+  pause.onchange = () => {
+    command("pause");
+    stopped.textContent = pause.checked ? "時よ止まれ！" : "時は動き出す";
+  };
+  const world = el("label");
+  world.append(pause, "『世界(ザ・ワールド)』ッ！");
   levels.onchange = () => command("level", levels.value);
   const control = el("div");
-  control.append(info, pause, button("コマ送り", () => command("step")), button("レベルをやり直す", () => command("reload")), levels);
+  control.append(info, world, stopped, button("コマ送り", () => command("step")), button("レベルをやり直す", () => command("reload")), levels);
   const pages: [string, HTMLElement][] = [["ログ", list], ["変数", vars], ["オブジェクト", objects], ["操作", control]];
   const panel = el("div", "drawer-panel"), tabs = el("div", "tabs");
   const select = (page: HTMLElement) => pages.forEach(([, p], i) => {
@@ -116,7 +123,7 @@ export function play(win: Window, data: GameData, onClose: () => void, onLog: (t
     const { egm, text, place, state } = e.data ?? {};
     if (egm === "state") {
       info.textContent = `FPS ${state.fps} / オブジェクト ${state.count}個`;
-      pause.textContent = state.paused ? "再開" : "一時停止";
+      pause.checked = state.paused;
       if (levels.ownerDocument.activeElement !== levels) {
         levels.replaceChildren(...state.levels.map((l: { id: string; name: string }) => {
           const o = el("option", "", l.name);

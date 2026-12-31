@@ -162,7 +162,7 @@ export function createEditor(project: Project) {
     commit(objects.map((o) => (ids.includes(o.id) ? { ...o, group } : o)));
   };
   const editable = (o: SceneObject) => isShape(o.type) || o.type === "mesh";
-  const mergeable = () => chosen().length > 1 && chosen().every((o) => editable(o) && !o.master && !objects.some((x) => x.master === o.id));
+  const mergeable = () => chosen().length > 1 && chosen().every((o) => editable(o) && !o.locked && !o.master && !objects.some((x) => x.master === o.id));
   const merge = () => {
     const parts = chosen();
     const merged: SceneObject = {
@@ -204,6 +204,14 @@ export function createEditor(project: Project) {
     if (child.camera) child.camera.no = nextCameraNo(objects);
     commit([...objects, numbered(child)], [child.id]);
     report(`ご懐妊: gen${generation(objects, child.id)}の子が生まれました`);
+  };
+
+  /** クラフトワーク: 固定のオンオフ */
+  const craftwork = (targets: SceneObject[]) => {
+    const ids = targets.map((o) => o.id);
+    const box = h("input", { type: "checkbox", checked: targets.every((o) => o.locked) });
+    box.onchange = () => commit(objects.map((o) => (ids.includes(o.id) ? { ...o, locked: box.checked || undefined } : o)));
+    return h("label", { className: "check" }, box, "クラフトワーク(固定)");
   };
 
   const toggleMute = () => {
@@ -255,7 +263,7 @@ export function createEditor(project: Project) {
     if (list.length === 1 && list[0].master && canBeMaster(list[0])) items.push(["孕めオラァ！", () => breed(list[0])]);
     if (list.some((o) => o.master)) items.push(["解雇", dismiss]);
     // 画像・音(インポートしたファイル)は編集できない
-    if (list.length === 1) items.push(["ポリゴン編集", editable(list[0]) ? () => { show(); viewport.startEdit(list[0].id); } : undefined]);
+    if (list.length === 1) items.push(["ポリゴン編集", editable(list[0]) && !list[0].locked ? () => { show(); viewport.startEdit(list[0].id); } : undefined]);
     const audio = list.filter((o) => o.type === "sound");
     if (audio.length) items.push([audio.every((o) => o.muted) ? "ミュート解除" : "ミュート", toggleMute]);
     if (audio.length) items.push([`${allFalloff() ? "☑" : "☐"} 距離減衰`, toggleFalloff]);
@@ -454,7 +462,7 @@ export function createEditor(project: Project) {
       const join = button("1つに結合", merge);
       join.disabled = !mergeable();
       return inspector.replaceChildren(h("h3", {}, `${many.length}個を選択中`),
-        h("div", { className: "row" }, button("グループ化", () => setGroup(crypto.randomUUID())), join), actions);
+        h("div", { className: "row" }, button("グループ化", () => setGroup(crypto.randomUUID())), join), craftwork(many), actions);
     }
     const o = many[0];
     const name = h("input", { value: o.name, maxLength: 60 });
@@ -474,6 +482,7 @@ export function createEditor(project: Project) {
           next[i] = v;
           patch(o.id, { [key]: next });
         };
+        input.disabled = !!o.locked;
         return h("label", {}, axis, key === "position" ? h("span", { className: "unit" }, input, "㍍⊃") : input);
       }));
     const lensFields = (c: NonNullable<SceneObject["camera"]>) => {
@@ -489,7 +498,7 @@ export function createEditor(project: Project) {
       return [h("p", {}, `カメラ番号: ${c.no}`), h("label", {}, "投影", mode),
         c.ortho ? field("size", "映る縦の長さ", 0.1, 1000) : field("fov", "視野角(度)", 1, 179)];
     };
-    inspector.replaceChildren(h("label", {}, "名前", name),
+    inspector.replaceChildren(h("label", {}, "名前", name), craftwork([o]),
       ...(o.camera ? [vector("position", "位置"), vector("rotation", "回転(度)"), ...lensFields(o.camera)]
         : o.type === "sound" ? [vector("position", "位置"), h("label", { className: "check" }, muted, "ミュート"),
         h("label", { className: "check" }, h("input", { type: "checkbox", checked: !!o.falloff, onchange: toggleFalloff }), "距離減衰")]
@@ -776,7 +785,7 @@ export function createEditor(project: Project) {
     "クリック・Enterで確定 / Esc・右クリックで取消",
     "カメラ: ホイール押し込みドラッグで回転、Shift併用で移動",
     "Ctrl+P 検索",
-    "Ctrl+Z 元に戻す / Ctrl+Y やり直し / Ctrl+D 複製 / Delete 削除",
+    "Ctrl+Z キング・クリムゾン / Ctrl+Y やり直し / Ctrl+D 複製 / Delete 削除",
   ].map((t) => h("p", {}, t)));
   const displaySettings = async () => {
     const view = h("select", {}, h("option", { value: "below" }, "アイコンの下に名前"),
@@ -797,7 +806,7 @@ export function createEditor(project: Project) {
   };
   const menubar = createMenubar([
     ["ファイル", () => [["ホームへ戻る", () => { location.hash = ""; }]]],
-    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索(Ctrl+P)", search], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["元に戻す", () => travel(past, future)], ["やり直し", () => travel(future, past)],
+    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索(Ctrl+P)", search], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["キング・クリムゾン", () => travel(past, future)], ["やり直し", () => travel(future, past)],
       ["複製", selected.length && !viewport.editing ? duplicate : undefined], ["削除", selected.length && !viewport.editing ? remove : undefined]]],
     ["常識改変", () => [["常識改変を開く", async () => { if (await updateProjectSettings(project)) { document.querySelector("h1")!.textContent = project.name; backup(); } }]]],
     ["UI", () => [["新しいUIファイル", () => { content.element.hidden = false; element.classList.remove("no-content"); content.createUi(); }]]],
