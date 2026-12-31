@@ -106,3 +106,6 @@
 | 複製(maidとスクリプトも) | `game.clone(obj)` |
 | 基本図形を作る | `game.create("box", x, y, z)`(box / sphere / cylinder / cone / pyramid / plane) |
 | 削除(maidも) | `game.destroy(obj)` |
+
+## 打ち止め(ラストオーダー)
+再生中に存在できるオブジェクト数の上限。常識改変で100 / 1000 / 2000 / 5000 / 10000 / 20001個から選ぶ(初期値は20001)。
