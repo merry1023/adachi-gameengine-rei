@@ -307,7 +307,7 @@ export function createEditor(project: Project) {
     }
     sounds.setPaused(true);
     play(structuredClone({ objects, files: list, audioInfo: info,
-      levelScripts: level.scripts ?? [], globalScripts: project.globalScripts ?? [] }), project.screen,
+      levelScripts: level.scripts ?? [], lastOrder: project.lastOrder, globalScripts: project.globalScripts ?? [] }), project.screen,
       () => sounds.setPaused(!!current && !detached.has("scene")), (text, error, place) => content.log(text, error, place));
   };
   const toolbar = h("div", { className: "toolbar" });

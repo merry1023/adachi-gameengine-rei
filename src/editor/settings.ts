@@ -1,4 +1,4 @@
-import type { Project } from "../core/project";
+import { DEFAULT_LAST_ORDER, LAST_ORDERS, type Project } from "../core/project";
 import { saveProject } from "../core/storage";
 import { dialog, h } from "./dom";
 
@@ -26,10 +26,12 @@ export async function updateProjectSettings(p: Project) {
   match();
   const start = h("select", {}, ...p.levels.map((l) => h("option", { value: l.id }, l.name)));
   start.value = p.startLevelId;
+  const last = h("select", {}, ...LAST_ORDERS.map((n) => h("option", { value: String(n) }, `${n}個`)));
+  last.value = String(p.lastOrder ?? DEFAULT_LAST_ORDER);
   if (!(await dialog("常識改変", "保存", field("名前", name), field("説明", desc),
-    field("解像度", preset), field("画面の幅", w), field("画面の高さ", ht), field("開始レベル", start)))) return false;
+    field("解像度", preset), field("画面の幅", w), field("画面の高さ", ht), field("開始レベル", start), field("打ち止め(ラストオーダー)", last)))) return false;
   Object.assign(p, { name: name.value.trim() || p.name, description: desc.value,
-    screen: { width: Number(w.value), height: Number(ht.value) }, startLevelId: start.value });
+    screen: { width: Number(w.value), height: Number(ht.value) }, startLevelId: start.value, lastOrder: Number(last.value) });
   await saveProject(p);
   return true;
 }

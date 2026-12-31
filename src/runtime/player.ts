@@ -14,6 +14,7 @@ export interface GameData {
   objects: SceneObject[];
   files: ProjectFile[];
   levelScripts: string[];
+  lastOrder?: number;
   globalScripts: string[];
   audioInfo?: Record<string, AudioInfo>;
 }
@@ -114,10 +115,10 @@ async function run(data: GameData) {
   data.objects.forEach((o, i) => register(o, meshes[i]));
 
   // 再生中の生成と削除。増えすぎて固まらないように上限を付ける
-  const LIMIT = 2000;
+  const LIMIT = data.lastOrder ?? 20001; // 打ち止め
   let born: (typeof meshes)[number][] = []; // 次のフレームでスクリプトを始める
   const add = (o: SceneObject, parent: THREE.Object3D) => {
-    if (data.objects.length >= LIMIT) throw new Error(`オブジェクトは${LIMIT}個までです`);
+    if (data.objects.length >= LIMIT) throw new Error(`打ち止め(ラストオーダー): オブジェクトは${LIMIT}個までです`);
     const mesh = createMesh() as (typeof meshes)[number];
     applyObject(mesh, o, data.files);
     mesh.name = o.name;
