@@ -1,5 +1,4 @@
 // easygame-maker用のブロックと、そのJavaScriptへの変換
-import { TRIAL_SITES } from "../core/recommended";
 import * as Blockly from "blockly/core";
 import "blockly/blocks";
 import * as ja from "blockly/msg/ja";
@@ -44,7 +43,7 @@ Blockly.common.defineBlocksWithJsonArray([
   { type: "egm_mouse", message0: "マウスの %1", args0: [dropdown("PROP", [["X(px)", "x"], ["Y(px)", "y"], ["X(-1〜1)", "nx"], ["Y(-1〜1)", "ny"], ["横の移動量", "dx"], ["縦の移動量", "dy"], ["ホイール", "wheel"]])], output: "Number", colour: 180 },
   { type: "egm_screen", message0: "画面の %1", args0: [dropdown("PROP", [["幅", "width"], ["高さ", "height"]])], output: "Number", colour: 180 },
   { type: "egm_rickroll", message0: "リックロール %1", args0: [value("URL")], colour: 290, ...statement },
-  { type: "egm_trial", message0: "これは「試練」だ %1", args0: [{ type: "field_dropdown", name: "SITE", options: Object.entries(TRIAL_SITES).map(([key, [name]]) => [name, key]) }], colour: 290, ...statement },
+  { type: "egm_trial", message0: "これは「試練」だ", colour: 290, ...statement },
   { type: "egm_abe", message0: "阿部寛のホームページを開く", colour: 290, ...statement },
   { type: "egm_fullscreen", message0: "全画面表示にする", colour: 180, ...statement },
   { type: "egm_self", message0: "このオブジェクト", output: "Object", colour: 210 },
@@ -91,7 +90,7 @@ gen.forBlock["egm_mouse_button"] = (b) => [`game.input.${b.getFieldValue("EDGE")
 gen.forBlock["egm_mouse"] = (b) => [`game.input.mouse.${b.getFieldValue("PROP")}`, Order.MEMBER];
 gen.forBlock["egm_screen"] = (b) => [`game.screen.${b.getFieldValue("PROP")}`, Order.MEMBER];
 gen.forBlock["egm_rickroll"] = (b) => `game.rickroll(${arg(b, "URL", "")});\n`;
-gen.forBlock["egm_trial"] = (b) => `game.trial(${JSON.stringify(b.getFieldValue("SITE"))});\n`;
+gen.forBlock["egm_trial"] = () => "game.trial();\n";
 gen.forBlock["egm_abe"] = () => "game.abeHiroshi();\n";
 gen.forBlock["egm_fullscreen"] = () => "game.screen.fullscreen();\n";
 gen.forBlock["egm_self"] = () => ["obj", Order.ATOMIC];

@@ -134,3 +134,6 @@
 
 ## 面の画像の向き(js)
 `game.media.turn(obj, 90, "front")`(時計回り。0・90・180・270度)
+
+## おすすめ動画の先読み
+ファイル名に「Never Gonna Give You Up」「ディアボロ」を含む動画をプロジェクトに取り込んでおくと、`game.rickroll()` / `game.trial()` を使うゲームでは開始時に読み込み、その動画を再生する。`game.trial()` は公式サイトのURLをすべて表示する。

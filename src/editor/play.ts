@@ -117,7 +117,7 @@ export function play(win: Window, data: GameData, onClose: () => void, onLog: (t
     else keyboard?.unlock();
   });
 
-  const recommended = createRecommended(win, () => frame.focus());
+  const recommended = createRecommended(win, () => frame.focus(), data);
   win.addEventListener("message", (e) => {
     if (e.source !== frame.contentWindow) return;
     const { egm, text, place, state } = e.data ?? {};
