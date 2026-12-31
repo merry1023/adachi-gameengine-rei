@@ -8,7 +8,7 @@ import type { SceneObject } from "../core/scene";
 import { applyObject, createMesh, createSounds, disposeMesh } from "./shapes";
 import type { AudioInfo } from "./audio";
 import { createStruct } from "../core/struct";
-import { RICKROLL_URL, TRIAL_SITES } from "../core/recommended";
+import { RICKROLL_URL } from "../core/recommended";
 import { createFlowLog } from "./flowlog";
 import { createGameApi } from "./api";
 
@@ -246,10 +246,7 @@ async function run(data: GameData) {
     log: (...args: unknown[]) => send("log", args.map(String).join(" ")),
     // エンジン開発者のおすすめ(実際の処理は再生ウィンドウ側)
     rickroll: (url: unknown = RICKROLL_URL) => send("rickroll", String(url)),
-    trial(site: unknown) {
-      if (!Object.hasOwn(TRIAL_SITES, String(site))) throw new Error(`試練の表示先は ${Object.keys(TRIAL_SITES).join(" / ")} のどれかです`);
-      send("trial", String(site));
-    },
+    trial: () => send("trial"),
     abeHiroshi: () => send("abe"),
     flowLog: createFlowLog((text) => send("log", `(米) ${text}`)),
     vars,
