@@ -49,6 +49,8 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
       item("効果音をすべて停止", "egm_se_stop"),
       item("音量を変える", "egm_volume", { inputs: { VALUE: num(50) } }),
       each("曲の情報", "egm_audio_info"),
+      folder("歌詞の時刻", ...names.map((n) => item(n, "egm_lyric", { inputs: { NAME: str(n), N: num(1) } }))),
+      each("歌詞のフレーズ数", "egm_lyric_count"),
     ];
   };
   const media = (): Entry[] => {
@@ -57,6 +59,7 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
     return [
       folder("面に表示する", ...names.map((n) => on(n, "egm_media_show", { inputs: { NAME: str(n) } }))),
       on("画像・動画を消す", "egm_media_hide"),
+      on("アルバム画像を面に表示", "egm_media_show", { inputs: { NAME: { shadow: { type: "egm_audio_info", fields: { KEY: "picture" }, inputs: { NAME: str(assets.sounds[0] ?? "song.mp3") } } } } }),
       on("動画を一時停止・再開・最初から・停止", "egm_media_control"),
       on("動画を秒数だけ進める・戻す", "egm_media_skip", { inputs: { SEC: num(10) } }),
       on("動画を指定の秒へ移動", "egm_media_seek", { inputs: { SEC: num(30) } }),

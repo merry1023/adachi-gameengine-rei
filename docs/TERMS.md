@@ -122,3 +122,12 @@
 
 ## ロード画面のTIPS
 `ENGINETIPS.text` の `{}` で囲んだ文字から、1つをランダムに表示する。追加してmainに反映すれば、次のビルドから自動で対象になる。
+
+## 歌詞の時刻とアルバム画像(js)
+| 内容 | js |
+|---|---|
+| n番目のフレーズの時刻・直前との差・文字 | `game.audio.lyricTime(曲, n)` / `lyricGap(曲, n)` / `lyricText(曲, n)` |
+| フレーズ数 | `game.audio.lyricCount(曲)` |
+| アルバム画像を面に貼る | `game.media.show(obj, game.audio.info(曲).picture, "front")` |
+
+フレーズは、曲に埋め込まれた時刻付き歌詞の、文字がある行を時刻順に1から数える。

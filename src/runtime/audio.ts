@@ -5,8 +5,9 @@ export interface AudioInfo {
   title: string; artist: string; album: string; composer: string; year: string; lyrics: string;
   picture: string; // data URL(なければ空)
   duration: number;
+  lines?: [number, string][]; // 時刻付きの歌詞(秒, 文字)
 }
-const EMPTY: AudioInfo = { title: "", artist: "", album: "", composer: "", year: "", lyrics: "", picture: "", duration: 0 };
+const EMPTY: AudioInfo = { title: "", artist: "", album: "", composer: "", year: "", lyrics: "", picture: "", duration: 0, lines: [] };
 
 export function createGameAudio(files: ProjectFile[], info: Record<string, AudioInfo> = {}) {
   const urls = new Map<string, string>();
@@ -42,7 +43,22 @@ export function createGameAudio(files: ProjectFile[], info: Record<string, Audio
     bgm.el.currentTime = Math.max(0, Number.isFinite(end) ? Math.min(end, seconds) : seconds);
   };
 
+  const lines = (name: unknown) => info[find(name).id]?.lines ?? [];
+  /** n番目(1始まり)のフレーズ */
+  const phrase = (name: unknown, n: unknown) => {
+    const list = lines(name), found = list[Number(n) - 1];
+    if (!list.length) throw new Error(`「${name}」には時刻付きの歌詞がありません`);
+    if (!found) throw new Error(`フレーズ番号は1〜${list.length}です`);
+    return found;
+  };
+
   return {
+    lyricCount: (name: unknown) => lines(name).length,
+    lyricText: (name: unknown, n: unknown) => phrase(name, n)[1],
+    lyricTime: (name: unknown, n: unknown) => phrase(name, n)[0],
+    /** 直前のフレーズとの差(秒)。1番目は曲の頭からの秒数 */
+    lyricGap: (name: unknown, n: unknown) =>
+      Math.round((phrase(name, n)[0] - (Number(n) > 1 ? phrase(name, Number(n) - 1)[0] : 0)) * 1000) / 1000,
     /** 今のBGMを止めて切り替える。同じ曲が流れている間は何もしない(毎フレーム呼んでも途切れない) */
     bgm(name: unknown) {
       const file = find(name);
