@@ -181,7 +181,7 @@ export function createContent(o: Options) {
     e.preventDefault();
     void importFiles(e.dataTransfer.files);
   };
-  const plus = element.querySelector("button")!;
+  const plus = files.querySelector("button")!; // タブではなく、ツールバーの「＋」
   plus.ariaLabel = "新規作成";
   plus.onclick = (e) => showMenu(e, newItems);
   element.onkeydown = (e) => e.stopPropagation(); // Deleteなどでオブジェクトが消えないように
