@@ -43,6 +43,10 @@ Blockly.common.defineBlocksWithJsonArray([
   { type: "egm_rotate", message0: "%1 を %2 軸で %3 度回転", args0: [target, dropdown("AXIS", AXES), value("DEG", "Number")], colour: 210, ...statement },
   { type: "egm_get", message0: "%1 の %2 %3", args0: [target, dropdown("PROP", [["位置", "position"], ["回転(度)", "rotation"], ["拡大率", "scale"]]), dropdown("AXIS", AXES)], output: "Number", inputsInline: true, colour: 210 },
   { type: "egm_visible", message0: "%1 を %2", args0: [target, dropdown("ON", [["表示する", "true"], ["隠す", "false"]])], colour: 210, ...statement },
+  { type: "egm_set_prop", message0: "%1 の %2 を %3 にする", args0: [target, dropdown("PROP", [["名前", "name"], ["色", "color"], ["視野角", "fov"], ["平行投影", "ortho"], ["映る縦の長さ", "size"], ["ミュート", "muted"], ["距離で音量を変える", "falloff"]]), value("VALUE")], colour: 210, ...statement },
+  { type: "egm_get_prop", message0: "%1 の %2", args0: [target, dropdown("PROP", [...[["名前", "name"], ["色", "color"], ["視野角", "fov"], ["平行投影", "ortho"], ["映る縦の長さ", "size"], ["ミュート", "muted"], ["距離で音量を変える", "falloff"]], ["カメラ番号", "cameraNo"]])], output: null, inputsInline: true, colour: 210 },
+  { type: "egm_use_camera", message0: "カメラを %1 に切り替える", args0: [value("CAMERA")], colour: 210, ...statement },
+  { type: "egm_current_camera", message0: "使用中のカメラ", output: "Object", colour: 210 },
   { type: "egm_set_shared", message0: "ゲーム変数 %1 を %2 にする", args0: [value("NAME", "String"), value("VALUE")], colour: 310, ...statement },
   { type: "egm_change_shared", message0: "ゲーム変数 %1 を %2 増やす", args0: [value("NAME", "String"), value("VALUE", "Number")], colour: 310, ...statement },
   { type: "egm_get_shared", message0: "ゲーム変数 %1", args0: [value("NAME", "String")], output: null, colour: 310 },
@@ -74,6 +78,10 @@ gen.forBlock["egm_get"] = (b) => {
   return prop === "rotation" ? [`${code} * 180 / Math.PI`, Order.DIVISION] : [code, Order.MEMBER];
 };
 gen.forBlock["egm_visible"] = (b) => `${object(b)}.visible = ${b.getFieldValue("ON")};\n`;
+gen.forBlock["egm_set_prop"] = (b) => `${object(b)}.${b.getFieldValue("PROP")} = ${arg(b, "VALUE")};\n`;
+gen.forBlock["egm_get_prop"] = (b) => [`${object(b)}.${b.getFieldValue("PROP")}`, Order.MEMBER];
+gen.forBlock["egm_use_camera"] = (b) => `game.camera.use(${arg(b, "CAMERA", "1")});\n`;
+gen.forBlock["egm_current_camera"] = () => ["game.camera.current", Order.MEMBER];
 gen.forBlock["egm_set_shared"] = (b) => `game.vars[${name(b)}] = ${arg(b, "VALUE")};\n`;
 gen.forBlock["egm_change_shared"] = (b) => `game.vars[${name(b)}] = (Number(game.vars[${name(b)}]) || 0) + (${arg(b, "VALUE")});\n`;
 gen.forBlock["egm_get_shared"] = (b) => [`game.vars[${name(b)}]`, Order.MEMBER];

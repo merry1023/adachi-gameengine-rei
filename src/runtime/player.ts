@@ -36,21 +36,28 @@ async function run(data: GameData) {
   scene.add(new THREE.HemisphereLight(0xffffff, 0x333844, 1.5), sun);
   // レベルにカメラがあれば番号が一番小さいものを使い、なければ固定の視点
   const view = data.objects.filter((o) => o.camera).sort((a, b) => a.camera!.no - b.camera!.no)[0];
-  const lens = view?.camera;
-  const camera: THREE.PerspectiveCamera | THREE.OrthographicCamera = lens?.ortho
-    ? new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000)
-    : new THREE.PerspectiveCamera(lens?.fov ?? 60, 1, 0.1, 1000);
-  camera.position.set(0, 5, 8);
-  camera.lookAt(0, 0, 0);
+  let active = view;
+  const perspective = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+  const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
+  let camera: THREE.PerspectiveCamera | THREE.OrthographicCamera = perspective;
+  // 使用中のカメラの設定を映像に反映する
+  const useLens = () => {
+    const lens = active?.camera;
+    camera = lens?.ortho ? flat : perspective;
+    const aspect = innerWidth / innerHeight;
+    const half = (lens?.size ?? 10) / 2;
+    Object.assign(flat, { left: -half * aspect, right: half * aspect, top: half, bottom: -half });
+    perspective.fov = lens?.fov ?? 60;
+    perspective.aspect = aspect;
+    camera.updateProjectionMatrix();
+  };
+  for (const c of [perspective, flat]) {
+    c.position.set(0, 5, 8);
+    c.lookAt(0, 0, 0);
+  }
   const resize = () => {
     renderer.setSize(innerWidth, innerHeight);
-    const aspect = innerWidth / innerHeight;
-    if (camera instanceof THREE.PerspectiveCamera) camera.aspect = aspect;
-    else {
-      const half = (lens?.size ?? 10) / 2;
-      Object.assign(camera, { left: -half * aspect, right: half * aspect, top: half, bottom: -half });
-    }
-    camera.updateProjectionMatrix();
+    useLens();
   };
   addEventListener("resize", resize);
   resize();
@@ -71,6 +78,32 @@ async function run(data: GameData) {
   const sounds = createSounds();
   sounds.sync(data.objects, data.files);
   const byId = new Map(data.objects.map((o, i) => [o.id, meshes[i]]));
+  // インスペクタの項目をスクリプトから読み書きできるようにする
+  data.objects.forEach((o, i) => {
+    const mesh = meshes[i];
+    const prop = <T>(key: string, get: () => T, set: (v: T) => void) => Object.defineProperty(mesh, key, { get, set });
+    prop("color", () => o.color, (v: string) => {
+      o.color = String(v);
+      for (const m of [mesh.material].flat() as THREE.MeshStandardMaterial[]) {
+        m.vertexColors = false;
+        m.color?.set(o.color);
+        m.needsUpdate = true;
+      }
+    });
+    if (o.type === "sound") {
+      const resync = () => sounds.sync(data.objects, data.files);
+      prop("muted", () => !!o.muted, (v: boolean) => { o.muted = !!v; resync(); });
+      prop("falloff", () => !!o.falloff, (v: boolean) => { o.falloff = !!v; resync(); });
+    }
+    const lens = o.camera;
+    if (lens) {
+      const number = (v: unknown, min: number, max: number, old: number) => (Number.isFinite(Number(v)) ? Math.min(max, Math.max(min, Number(v))) : old);
+      prop("cameraNo", () => lens.no, () => {});
+      prop("fov", () => lens.fov, (v: number) => { lens.fov = number(v, 1, 179, lens.fov); });
+      prop("size", () => lens.size, (v: number) => { lens.size = number(v, 0.1, 1000, lens.size); });
+      prop("ortho", () => lens.ortho, (v: boolean) => { lens.ortho = !!v; });
+    }
+  });
   let elapsed = 0;
   let timers: { at: number; resolve(): void }[] = [];
   const game = {
@@ -82,6 +115,16 @@ async function run(data: GameData) {
     find: (name: string) => scene.getObjectByName(name),
     log: (...args: unknown[]) => send("log", args.map(String).join(" ")),
     vars: {} as Record<string, unknown>,
+    camera: {
+      /** 番号か名前でカメラを切り替える */
+      use(target: number | string) {
+        const found = data.objects.find((o) => o.camera && (typeof target === "number" ? o.camera.no === target : byId.get(o.id)!.name === target));
+        if (!found) throw new Error(`カメラ「${target}」がありません`);
+        active = found;
+      },
+      /** 使用中のカメラのオブジェクト */
+      get current() { return active && byId.get(active.id); },
+    },
   };
 
   const instances: Instance[] = [];
@@ -129,7 +172,8 @@ async function run(data: GameData) {
     due.forEach((t) => t.resolve());
     instances.forEach((s) => call(s, "update", dt));
     // カメラのオブジェクトをスクリプトで動かすと、視点も動く
-    const eye = view && byId.get(view.id);
+    useLens();
+    const eye = active && byId.get(active.id);
     if (eye) {
       camera.position.copy(eye.position);
       camera.quaternion.copy(eye.quaternion);
