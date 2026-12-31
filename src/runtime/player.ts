@@ -69,13 +69,15 @@ async function run(data: GameData) {
   addEventListener("blur", () => held.clear());
   addEventListener("contextmenu", (e) => e.preventDefault());
 
-  const meshes = data.objects.map((o) => {
+  const byMaster = (id: string) => meshes[data.objects.findIndex((o) => o.id === id)];
+  const meshes: THREE.Mesh<THREE.BufferGeometry, THREE.Material>[] = data.objects.map((o) => {
     const mesh = createMesh();
     applyObject(mesh, o, data.files);
     mesh.name = o.name;
     scene.add(mesh);
     return mesh;
   });
+  data.objects.forEach((o, i) => { if (o.master) byMaster(o.master)?.add(meshes[i]); });
   const sounds = createSounds();
   sounds.sync(data.objects, data.files);
   const byId = new Map(data.objects.map((o, i) => [o.id, meshes[i]]));
@@ -83,6 +85,9 @@ async function run(data: GameData) {
   data.objects.forEach((o, i) => {
     const mesh = meshes[i];
     const prop = <T>(key: string, get: () => T, set: (v: T) => void) => Object.defineProperty(mesh, key, { get, set });
+    Object.defineProperty(mesh, "master", { get: () => (mesh.parent?.userData.isObject ? mesh.parent : null) });
+    // 長女から順に並ぶ
+    Object.defineProperty(mesh, "maid", { get: () => mesh.children.filter((c) => c.userData.isObject) });
     prop("color", () => o.color, (v: string) => {
       o.color = String(v);
       for (const m of [mesh.material].flat() as THREE.MeshStandardMaterial[]) {
@@ -177,8 +182,8 @@ async function run(data: GameData) {
     useLens();
     const eye = active && byId.get(active.id);
     if (eye) {
-      camera.position.copy(eye.position);
-      camera.quaternion.copy(eye.quaternion);
+      eye.updateWorldMatrix(true, false);
+      eye.matrixWorld.decompose(camera.position, camera.quaternion, new THREE.Vector3());
     }
     sounds.update(camera, (id) => byId.get(id));
     renderer.render(scene, camera);
