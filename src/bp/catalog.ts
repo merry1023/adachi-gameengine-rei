@@ -31,8 +31,8 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
           item(`${f.name} を書き換える`, "egm_struct_set", { fields: { FIELD: f.name } }),
         ]));
     }),
-    item("ベクトルを作る", "egm_vec", { inputs: { X: num(0), Y: num(0), Z: num(0) } }),
-    item("ベクトルのX・Y・Z", "egm_vec_get"),
+    item("一方通行: ベクトルを作る", "egm_vec", { inputs: { X: num(0), Y: num(0), Z: num(0) } }),
+    item("一方通行: ベクトルのX・Y・Z", "egm_vec_get"),
   ];
   const audio = (): Entry[] => {
     const names = assets.sounds.length ? assets.sounds : ["music.mp3"];
@@ -82,7 +82,7 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
         item("このオブジェクト", "egm_self"),
         item("名前で探す", "egm_find", { inputs: { NAME: str("立方体") } })),
       folder("動かす",
-        folder("移動", xyz("移動する", "egm_move"), xyz("位置を決める", "egm_set_position")),
+        folder("移動", xyz("移動する", "egm_move"), xyz("白井ブロック(位置を決める)", "egm_set_position")),
         folder("回転",
           item("軸を指定して回転する", "egm_rotate", { fields: { AXIS: "y" }, inputs: { T: me, DEG: num(90) } }),
           xyz("回転を決める", "egm_set_rotation")),
@@ -101,7 +101,7 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
         item("音の設定を決める", "egm_set_prop", { fields: { PROP: "muted" }, inputs: { T: me, VALUE: { shadow: { type: "logic_boolean" } } } })),
       folder("見た目", item("表示する・隠す", "egm_visible", { inputs: { T: me } }))),
     { label: "音", children: audio },
-    { label: "構造体・ベクトル", children: structs },
+    { label: "構造体・一方通行(アクセラレータ)", children: structs },
     folder("制御",
       item("秒待つ", "egm_wait", { inputs: { SEC: num(1) } }),
       folder("条件",
@@ -148,6 +148,6 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
         item("ゲーム変数を増やす", "egm_change_shared", { inputs: { NAME: str("score"), VALUE: num(1) } }),
         item("ゲーム変数の値", "egm_get_shared", { inputs: { NAME: str("score") } }))),
     { label: "関数", children: functions },
-    folder("ログ", item("ログに出す", "egm_log", { inputs: { TEXT: str("こんにちは") } })),
+    folder("ログ", item("ログを出す。", "egm_log", { inputs: { TEXT: str("こんにちは") } })),
   ];
 }

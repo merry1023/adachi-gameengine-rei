@@ -1,7 +1,7 @@
 import { blockContextMenu } from "./editor/windows";
 import { getProject, saveProject } from "./core/storage";
 import { allowFolder, folderState, getSource, openFromFolder, setSource, supported } from "./core/backup";
-import { button, h } from "./editor/dom";
+import { button, confirmDialog, h } from "./editor/dom";
 import { renderHome } from "./editor/home";
 import { createEditor } from "./editor/editor";
 import "./style.css";
@@ -14,7 +14,7 @@ let shownHash = location.hash;
 
 async function route() {
   // 編集中の画像があるまま画面を移ると失われるので確認する
-  if (location.hash !== shownHash && editor?.unsaved() && !confirm("保存していない画像の編集があります。破棄して移動しますか?")) {
+  if (location.hash !== shownHash && editor?.unsaved() && !(await confirmDialog("保存していない画像の編集を破棄して移動しても大丈夫か。"))) {
     history.replaceState(null, "", shownHash || location.pathname);
     return;
   }

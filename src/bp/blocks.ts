@@ -21,8 +21,8 @@ const statement = { previousStatement: null, nextStatement: null, inputsInline: 
 const event = (type: string, label: string) => ({
   type, message0: `${label} %1 %2`, args0: [{ type: "input_dummy" }, { type: "input_statement", name: "DO" }], colour: 45,
 });
-const xyz = (type: string, head: string, tail: string) => ({
-  type, message0: `${head} X %2 Y %3 Z %4 ${tail}`, args0: [target, value("X", "Number"), value("Y", "Number"), value("Z", "Number")],
+const xyz = (type: string, head: string, tail: string, unit = "") => ({
+  type, message0: `${head} X %2${unit} Y %3${unit} Z %4${unit} ${tail}`, args0: [target, value("X", "Number"), value("Y", "Number"), value("Z", "Number")],
   colour: 210, ...statement,
 });
 
@@ -36,8 +36,8 @@ Blockly.common.defineBlocksWithJsonArray([
   { type: "egm_key", message0: "%1 キーが押されている", args0: [dropdown("KEY", KEYS)], output: "Boolean", colour: 180 },
   { type: "egm_self", message0: "このオブジェクト", output: "Object", colour: 210 },
   { type: "egm_find", message0: "名前が %1 のオブジェクト", args0: [value("NAME", "String")], output: "Object", colour: 210 },
-  xyz("egm_move", "%1 を", "だけ移動"),
-  xyz("egm_set_position", "%1 の位置を", "にする"),
+  xyz("egm_move", "%1 を", "だけ移動", " ㍍⊃"),
+  xyz("egm_set_position", "白井ブロック %1 の位置を", "にする", " ㍍⊃"),
   xyz("egm_set_rotation", "%1 の回転(度)を", "にする"),
   xyz("egm_set_scale", "%1 の拡大率を", "にする"),
   { type: "egm_rotate", message0: "%1 を %2 軸で %3 度回転", args0: [target, dropdown("AXIS", AXES), value("DEG", "Number")], colour: 210, ...statement },
@@ -50,7 +50,7 @@ Blockly.common.defineBlocksWithJsonArray([
   { type: "egm_set_shared", message0: "ゲーム変数 %1 を %2 にする", args0: [value("NAME", "String"), value("VALUE")], colour: 310, ...statement },
   { type: "egm_change_shared", message0: "ゲーム変数 %1 を %2 増やす", args0: [value("NAME", "String"), value("VALUE", "Number")], colour: 310, ...statement },
   { type: "egm_get_shared", message0: "ゲーム変数 %1", args0: [value("NAME", "String")], output: null, colour: 310 },
-  { type: "egm_log", message0: "ログに出す %1", args0: [value("TEXT")], colour: 160, ...statement },
+  { type: "egm_log", message0: "ログを出す。 %1", args0: [value("TEXT")], colour: 160, ...statement },
 ]);
 
 const arg = (b: Blockly.Block, name: string, fallback = "0") => gen.valueToCode(b, name, Order.NONE) || fallback;
