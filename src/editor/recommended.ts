@@ -1,26 +1,8 @@
 // 再生ウィンドウ側で行う「エンジン開発者のおすすめ」。ゲーム画面(sandbox)からはページを開けないため
 import { ABE_URL, TRIAL_POST, TRIAL_SITES } from "../core/recommended";
-import type { GameData } from "../runtime/player";
 
-// プロジェクトに取り込んだ動画のうち、ファイル名で対応させるもの
-const LOCAL = { trial: "ディアボロ" };
-
-export function createRecommended(win: Window, focusGame: () => void, data: GameData) {
+export function createRecommended(win: Window, focusGame: () => void) {
   const doc = win.document;
-  // その動画を使うjs・bpがあれば、ゲーム開始時に読み込んでおく
-  const videos: Partial<Record<keyof typeof LOCAL, HTMLVideoElement>> = {};
-  for (const kind of Object.keys(LOCAL) as (keyof typeof LOCAL)[]) {
-    const used = data.files.some((f) => f.code?.includes(`game.${kind}(`));
-    const file = used && data.files.find((f) => f.data?.startsWith("data:video/") && f.name.normalize().toLowerCase().includes(LOCAL[kind]));
-    if (!file) continue;
-    const video = Object.assign(doc.createElement("video"), { preload: "auto", playsInline: true, loop: false, controls: true, className: "play-video", src: file.data! });
-    video.load();
-    videos[kind] = video;
-  }
-  const start = (video: HTMLVideoElement) => {
-    video.currentTime = 0;
-    void video.play().catch(() => {}); // 自動再生が止められたら、再生ボタンで見る
-  };
   let shown: { key: string; element: HTMLElement } | undefined;
   let opened = -Infinity;
 
@@ -28,14 +10,12 @@ export function createRecommended(win: Window, focusGame: () => void, data: Game
     Object.assign(doc.createElement(tag), props);
   const link = (url: string) => node("a", { href: url, target: "_blank", rel: "noopener noreferrer", textContent: url });
   const close = () => {
-    Object.values(videos).forEach((v) => v.pause());
     shown?.element.remove();
     shown = undefined;
     focusGame();
   };
   const show = (key: string, ...children: HTMLElement[]) => {
     if (shown?.key === key) return; // 毎フレーム呼ばれても作り直さない
-    Object.values(videos).forEach((v) => v.pause());
     shown?.element.remove();
     const element = node("div", { className: "play-overlay" });
     element.append(...children, node("button", { type: "button", textContent: "✕ 閉じる", onclick: close }));
@@ -47,7 +27,7 @@ export function createRecommended(win: Window, focusGame: () => void, data: Game
 
   return (kind: string, value: string) => {
     if (kind === "rickroll" || kind === "trial") {
-      // リックロールは公式のYouTube、試練は取り込んだ動画(なければ元の投稿の埋め込み)。URLは上に重ねる
+      // どちらもURLの埋め込みで再生する。リックロールは公式のYouTube、試練は元の投稿
       const key = kind === "trial" ? kind : value;
       if (shown?.key === key) return;
       const links: [string, string][] = kind === "trial"
@@ -62,10 +42,11 @@ export function createRecommended(win: Window, focusGame: () => void, data: Game
       const embed = (src: string) => node("iframe", { title: "動画", className: "play-video", src, allow: "autoplay; fullscreen; encrypted-media", referrerPolicy: "strict-origin-when-cross-origin" });
       const id = value.match(/^https?:\/\/(?:(?:www\.|m\.)?youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/)?.[1];
       const video = kind === "trial"
-        ? videos.trial ?? embed(`https://platform.twitter.com/embed/Tweet.html?id=${TRIAL_POST.split("/").pop()}&theme=dark`)
+        ? embed(`https://platform.twitter.com/embed/Tweet.html?id=${TRIAL_POST.split("/").pop()}&theme=dark`)
         : id ? embed(`https://www.youtube.com/embed/${id}?autoplay=1`) : undefined;
+      // 投稿の埋め込みは中の再生ボタンを押すので、URLを重ねずに下へ並べる
+      if (video && kind === "trial") video.className = "";
       show(key, ...(video ? [video] : []), list);
-      if (kind === "trial" && videos.trial) start(videos.trial);
       if (video) doc.documentElement.requestFullscreen().catch(() => {}); // 止められても、ウィンドウいっぱいには表示される
     } else if (kind === "abe") {
       if (win.performance.now() - opened < 2000) return;
