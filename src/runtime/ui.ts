@@ -112,7 +112,8 @@ export function createGameUi(data: { files: ProjectFile[]; screen: Size; attache
   });
   let shown = new Set(docs.filter((d) => data.attached.includes(d.id) && !d.doc.startHidden).map((d) => d.id));
   const history: Set<string>[] = [];
-  const clicks = new Map<string, (() => unknown)[]>(), inputs = new Map<string, (() => unknown)[]>();
+  type Handlers = Map<string, { fn: () => unknown; local: boolean }[]>;
+  const clicks: Handlers = new Map(), inputs: Handlers = new Map();
   const hiddenNodes = new Set<string>();
   const nodes = new Map<string, { n: UiNode; box: HTMLElement }>();
   let dirty = true;
@@ -151,9 +152,9 @@ export function createGameUi(data: { files: ProjectFile[]; screen: Size; attache
     return true;
   };
   const textOf = (n: UiNode) => (n.type === "input" ? inputText(n, vars) : fill(n.text, vars));
-  const listen = (map: typeof clicks, ref: unknown, fn: () => unknown) => {
+  const listen = (map: Handlers, ref: unknown, fn: () => unknown, local: boolean) => {
     const id = node(ref).id;
-    map.set(id, [...(map.get(id) ?? []), fn]);
+    map.set(id, [...(map.get(id) ?? []), { fn, local }]);
   };
 
   const api = {
@@ -208,12 +209,12 @@ export function createGameUi(data: { files: ProjectFile[]; screen: Size; attache
       if (!(PROPS as readonly string[]).includes(prop)) throw new Error(`取得できない項目です: ${prop}`);
       return n[prop as "value" | "max" | "color" | "fill"];
     },
-    onClick(ref: unknown, fn: () => unknown) { listen(clicks, ref, fn); },
-    onInput(ref: unknown, fn: () => unknown) { listen(inputs, ref, fn); },
+    onClick(ref: unknown, fn: () => unknown, local = false) { listen(clicks, ref, fn, local); },
+    onInput(ref: unknown, fn: () => unknown, local = false) { listen(inputs, ref, fn, local); },
   };
 
-  const fire = (map: typeof clicks, n: UiNode) => {
-    for (const fn of map.get(n.id) ?? []) (fn() as Promise<unknown> | undefined)?.catch?.((e) => actions.error(`${n.name}: ${e}`));
+  const fire = (map: Handlers, n: UiNode) => {
+    for (const { fn } of map.get(n.id) ?? []) (fn() as Promise<unknown> | undefined)?.catch?.((e) => actions.error(`${n.name}: ${e}`));
   };
 
   const click = (d: Screen, n: UiNode) => {
@@ -260,12 +261,20 @@ export function createGameUi(data: { files: ProjectFile[]; screen: Size; attache
 
   return {
     api,
+    /** レベルを切り替えたときに、表示するUIを入れ替える */
+    setLevel(attached: string[]) {
+      for (const map of [clicks, inputs]) for (const [id, list] of map) map.set(id, list.filter((x) => !x.local));
+      history.length = 0;
+      shown = new Set(docs.filter((d) => attached.includes(d.id) && !d.doc.startHidden).map((d) => d.id));
+      dirty = true;
+    },
     paused: () => visible().some((d) => d.doc.layers.some((l) => l.pause && !d.hidden.has(l.id))),
     /** 毎フレーム呼ぶ */
     frame() {
       if (dirty) draw();
       else for (const { n, box } of nodes.values()) update(box, n, vars);
-      root.style.transform = `scale(${innerWidth / data.screen.width}, ${innerHeight / data.screen.height})`;
+      const scale = Math.min(innerWidth / data.screen.width, innerHeight / data.screen.height);
+      root.style.transform = `translate(${(innerWidth - data.screen.width * scale) / 2}px, ${(innerHeight - data.screen.height * scale) / 2}px) scale(${scale})`;
     },
   };
 }

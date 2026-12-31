@@ -3,7 +3,28 @@ export const SHAPES = {
 } as const;
 export type Shape = keyof typeof SHAPES;
 export type Vec3 = [number, number, number];
-export type ObjectType = Shape | "mesh" | "image" | "sound" | "model" | "camera"; // mesh=結合したオブジェクト
+export type ObjectType = Shape | "mesh" | "image" | "sound" | "model" | "camera" | "text"; // mesh=結合したオブジェクト
+
+export const FONTS = { gothic: "ゴシック", mincho: "明朝", mono: "等幅" } as const;
+export const ALIGNS = { left: "左揃え", center: "中央揃え", right: "右揃え" } as const;
+/** テキストオブジェクトの中身。sizeは文字の大きさ(100で高さ約1マス) */
+export interface TextData {
+  content: string; size: number; color: string; background: string; showBackground: boolean;
+  bold: boolean; align: keyof typeof ALIGNS; font: keyof typeof FONTS;
+}
+
+/** 画像・動画を表示できる面。indexは形状の面グループの番号(undefinedは全体) */
+export const FACES = { all: "すべての面", front: "前", back: "後ろ", right: "右", left: "左", top: "上", bottom: "下", side: "側面" } as const;
+export type Face = keyof typeof FACES;
+export const SHAPE_FACES: Record<Shape, Partial<Record<Face, number>>> = {
+  box: { right: 0, left: 1, top: 2, bottom: 3, front: 4, back: 5 },
+  cylinder: { side: 0, top: 1, bottom: 2 },
+  cone: { side: 0, bottom: 2 },
+  pyramid: { side: 0, bottom: 2 },
+  sphere: {},
+  plane: {},
+};
+export const isShape = (type: ObjectType): type is Shape => Object.hasOwn(SHAPES, type);
 
 /** noは番号、fovは縦の視野角(度)、orthoは平行投影、sizeは平行投影で映る縦の長さ */
 export interface CameraData { no: number; fov: number; ortho: boolean; size: number }
@@ -27,6 +48,10 @@ export interface SceneObject {
   group?: string;
   master?: string; // 親オブジェクトのID
   camera?: CameraData;
+  text?: TextData;
+  faces?: Partial<Record<Face, string>>; // 面に表示する画像・動画の素材ID
+  videoMuted?: boolean;
+  videoLoop?: boolean; // 省略時はループする
 }
 
 export function createObject(type: Shape): SceneObject {
@@ -35,6 +60,14 @@ export function createObject(type: Shape): SceneObject {
     position: [0, type === "plane" ? 0 : 0.5, 0], rotation: [0, 0, 0], scale: [1, 1, 1], color: "#4a90d9",
   };
 }
+
+export function createText(): SceneObject {
+  return { ...createObject("plane"), name: "テキスト", type: "text", position: [0, 1, 0], color: "#ffffff",
+    text: { content: "テキスト", size: 48, color: "#ffffff", background: "#1c2430", showBackground: true, bold: false, align: "center", font: "gothic" } };
+}
+
+const isText = (t: any) => typeof t?.content === "string" && Number.isFinite(t.size) && typeof t.color === "string" &&
+  typeof t.background === "string" && Object.hasOwn(ALIGNS, t.align) && Object.hasOwn(FONTS, t.font);
 
 export const nextCameraNo = (objects: SceneObject[]) => Math.max(0, ...objects.map((o) => o.camera?.no ?? 0)) + 1;
 export function createCamera(no: number): SceneObject {
@@ -48,8 +81,8 @@ const isMeshData = (g: any) => Array.isArray(g?.v) && g.v.every(isVec3) && Array
   g.f.every((f: unknown) => Array.isArray(f) && f.length >= 3 && f.every((i) => Number.isInteger(i) && i >= 0 && i < g.v.length));
 
 export function isSceneObject(o: any): o is SceneObject {
-  return typeof o?.id === "string" && typeof o.name === "string" && (Object.hasOwn(SHAPES, o.type) || (o.type === "mesh" && !!o.geometry) || o.type === "image" || o.type === "model" || o.type === "sound" || (o.type === "camera" && [o.camera?.no, o.camera?.fov, o.camera?.size].every(Number.isFinite))) &&
-    (o.geometry === undefined || isMeshData(o.geometry)) &&
+  return typeof o?.id === "string" && typeof o.name === "string" && (Object.hasOwn(SHAPES, o.type) || (o.type === "mesh" && !!o.geometry) || o.type === "image" || o.type === "model" || o.type === "sound" || (o.type === "text" && isText(o.text)) || (o.type === "camera" && [o.camera?.no, o.camera?.fov, o.camera?.size].every(Number.isFinite))) &&
+    (o.geometry === undefined || isMeshData(o.geometry)) && (o.faces === undefined || (typeof o.faces === "object" && o.faces !== null)) &&
     (o.master === undefined || typeof o.master === "string") &&
     typeof o.color === "string" && isVec3(o.position) && isVec3(o.rotation) && isVec3(o.scale);
 }

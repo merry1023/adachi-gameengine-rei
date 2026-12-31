@@ -54,7 +54,7 @@
 - ✅ 画像・音声・動画はダブルクリックでタブにプレビュー。画像はズーム・移動・90°回転・切り抜き（上書き／コピー保存。上書きはPNG・JPEG・WebPのみ）
 - ✅ 基本図形（立方体・球・円柱・円錐・三角錐・平面）
 - ✅ glb/gltf/obj/fbx/vrm/stlのシーン配置（D&Dか右クリック）。参照ファイルは同じフォルダから読む。VRMは見た目のみ
-- ⬜ VRMの骨格・表情、ゲーム内での動画の利用、付属ファイルのあるモデル
+- ⬜ VRMの骨格・表情、付属ファイルのあるモデル
 
 ## 6. スクリプト
 - `start(obj, game)` / `update(obj, game, dt)`。`import` は使わない。`obj.rotation` はラジアン
@@ -72,12 +72,16 @@
 - ⬜ 当たり判定・効果音などのブロック（ゲーム側の機能と一緒に追加）
 
 ## 7. 再生とエクスポート
+- ✅ 独立ウィンドウで再生、再生方法の選択、開発用の引き出し(ログ・変数・オブジェクト・操作)
 - ✅ `sandbox="allow-scripts"` の iframe で実行
-- ⬜ ゲーム内カメラの設定
+- ✅ ゲーム内カメラの設定(カメラオブジェクト)
+- ✅ 生成: 再生中の複製・基本図形の作成・削除(人造物体の生成は⬜)
+- ✅ 距離を調べる・対象の方を向く
+- ✅ 入力: キーを押した・離した瞬間、マウス、全画面表示
 - ⬜ ZIP（`index.html`、`runtime.js`、`game.js`。ES Modulesと `fetch` は使わない）
 
 ## 8. 今後
-- ⬜ レベル管理：追加・並べ替え、`loadLevel` / `reloadLevel` / `nextLevel`
+- ✅ レベル管理：追加・並べ替え、`loadLevel` / `reloadLevel` / `nextLevel`
 - ⬜ 当たり判定と物理、効果音、人造物体(プレハブ)、ゲーム内のキー割り当てとセーブ
 - ⬜ アニメーション（再生 → ブレンドと状態遷移 → 流用）
 - ⬜ UIエディタ
@@ -115,6 +119,15 @@
    - パースペクティブ投影と平行投影の切り替え
 
 当たり判定は後回し。
+
+## 追加機能(テキスト・面の画像と動画・音量)
+- ✅ テキストオブジェクト: 内容・フォントサイズ・文字色・背景色(表示切替)・太字・文字揃え・フォント
+- ✅ 基本図形の面に画像・動画を表示(面ごと。形をポリゴン編集した図形は対象外)。エディタでは消音で再生
+- ✅ スクリプトからの変更(bpにも同じブロックがある)
+  - テキストは `obj.text` `obj.fontSize` `obj.background` `obj.showBackground` `obj.bold` `obj.align` `obj.font`。文字色は `obj.color`
+  - `game.media.show(obj, 名前, 面) / hide / pause / resume / restart / stop / seek / skip / time / duration / volume / mute / loop`
+  - `game.audio.volume("bgm" | "se" | "ambient" | "video" | "all", 0〜100)`
+  - 面は `"all"` `"front"` `"back"` `"right"` `"left"` `"top"` `"bottom"` `"side"`
 
 ### 保留
 - ⬜ 鏡を作成可能にする(設計が難しく端末の性能にも左右されるため、まだ着手しない)

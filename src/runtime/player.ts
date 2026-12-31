@@ -1,11 +1,14 @@
+import { createObject, nextCameraNo, SHAPES, type Shape } from "../core/scene";
 // サンドボックスiframe内で動くゲーム本体(書き出しでも使う予定)
+import { createInput } from "./input";
 import * as THREE from "three";
 import type { ProjectFile } from "../core/files";
 import type { SceneObject } from "../core/scene";
-import { applyObject, createMesh, createSounds } from "./shapes";
-import { createGameAudio, type AudioInfo } from "./audio";
+import { applyObject, createMesh, createSounds, disposeMesh } from "./shapes";
+import type { AudioInfo } from "./audio";
 import { createStruct } from "../core/struct";
 import { createFlowLog } from "./flowlog";
+import { createGameApi } from "./api";
 
 import { createGameUi } from "./ui";
 
@@ -13,23 +16,36 @@ export interface GameData {
   objects: SceneObject[];
   files: ProjectFile[];
   levelScripts: string[];
+  levels?: { id: string; name: string; objects: SceneObject[]; scripts?: string[]; ui?: string[] }[];
+  levelId?: string;
+  lastOrder?: number;
   globalScripts: string[];
   audioInfo?: Record<string, AudioInfo>;
   screen: { width: number; height: number };
-  ui: string[]; // 開始時に表示するUIファイル
+  ui: string[]; // 開始するレベルで表示するUIファイル
+  globalUi?: string[];
 }
 
 interface Script { start?: Function; update?: Function; block?: () => string }
-interface Instance extends Script { id: string; name: string; obj: THREE.Mesh | null }
+interface Instance extends Script { api?: object; id: string; name: string; obj: THREE.Mesh | null }
 export interface ErrorPlace { file: string; line?: number; block?: string }
 
 const send = (type: string, text = "", place?: ErrorPlace) => parent.postMessage({ egm: type, text, place }, "*");
+
+// 再生は別ウィンドウなので、postMessageの送信元は再生ウィンドウ(parent)ではなく、それを開いた編集画面になる
+const fromEditor = (e: MessageEvent) => !!e.source && (e.source === parent || e.source === parent.opener);
 
 // new Functionは先頭に2行足すので、その分を引く
 function lineOf(e: unknown) {
   const found = (e as Error)?.stack?.match(/(?:<anonymous>|> Function):(\d+):\d+/);
   return found ? Math.max(1, Number(found[1]) - 2) : undefined;
 }
+
+type Point = THREE.Object3D | { x: number; y: number; z: number };
+const worldOf = (p: Point) => {
+  if (!p) throw new Error("対象のオブジェクトがありません");
+  return p instanceof THREE.Object3D ? p.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(p.x, p.y, p.z);
+};
 
 async function run(data: GameData) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -67,16 +83,7 @@ async function run(data: GameData) {
   addEventListener("resize", resize);
   resize();
 
-  const held = new Set<string>();
-  const typing = (e: Event) => e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
-  addEventListener("keydown", (e) => {
-    if (typing(e)) return; // 入力欄への文字入力はゲームの操作にしない
-    held.add(e.code);
-    e.preventDefault();
-  });
-  addEventListener("focusin", (e) => { if (typing(e)) held.clear(); });
-  addEventListener("keyup", (e) => held.delete(e.code));
-  addEventListener("blur", () => held.clear());
+  const input = createInput(renderer.domElement);
   addEventListener("contextmenu", (e) => e.preventDefault());
 
   const byMaster = (id: string) => meshes[data.objects.findIndex((o) => o.id === id)];
@@ -92,23 +99,18 @@ async function run(data: GameData) {
   sounds.sync(data.objects, data.files);
   const byId = new Map(data.objects.map((o, i) => [o.id, meshes[i]]));
   const vars: Record<string, unknown> = {};
-  const ui = createGameUi({ files: data.files, screen: data.screen, attached: data.ui }, vars,
+  const ui = createGameUi({ files: data.files, screen: data.screen, attached: [...(data.globalUi ?? []), ...data.ui] }, vars,
     { restart: () => send("restart"), error: (text) => send("error", text) });
+  const sources = new Map<THREE.Object3D, SceneObject>();
+  const api = createGameApi(data.files, data.audioInfo, () => [...byId.values()], sounds);
   // インスペクタの項目をスクリプトから読み書きできるようにする
-  data.objects.forEach((o, i) => {
-    const mesh = meshes[i];
+  const register = (o: SceneObject, mesh: (typeof meshes)[number]) => {
+    sources.set(mesh, o);
     const prop = <T>(key: string, get: () => T, set: (v: T) => void) => Object.defineProperty(mesh, key, { get, set });
     Object.defineProperty(mesh, "master", { get: () => (mesh.parent?.userData.isObject ? mesh.parent : null) });
-    // 長女から順に並ぶ
     Object.defineProperty(mesh, "maid", { get: () => mesh.children.filter((c) => c.userData.isObject) });
-    prop("color", () => o.color, (v: string) => {
-      o.color = String(v);
-      for (const m of [mesh.material].flat() as THREE.MeshStandardMaterial[]) {
-        m.vertexColors = false;
-        m.color?.set(o.color);
-        m.needsUpdate = true;
-      }
-    });
+    mesh.userData.object = o;
+    api.bind(mesh);
     if (o.type === "sound") {
       const resync = () => sounds.sync(data.objects, data.files);
       prop("muted", () => !!o.muted, (v: boolean) => { o.muted = !!v; resync(); });
@@ -122,18 +124,118 @@ async function run(data: GameData) {
       prop("size", () => lens.size, (v: number) => { lens.size = number(v, 0.1, 1000, lens.size); });
       prop("ortho", () => lens.ortho, (v: boolean) => { lens.ortho = !!v; });
     }
-  });
+  };
+  data.objects.forEach((o, i) => register(o, meshes[i]));
+
+  // 再生中の生成と削除。増えすぎて固まらないように上限を付ける
+  const LIMIT = data.lastOrder ?? 20001; // 打ち止め
+  let born: (typeof meshes)[number][] = []; // 次のフレームでスクリプトを始める
+  const add = (o: SceneObject, parent: THREE.Object3D, placed = false) => {
+    if (!placed && data.objects.length >= LIMIT) throw new Error(`打ち止め(ラストオーダー): オブジェクトは${LIMIT}個までです`);
+    const mesh = createMesh() as (typeof meshes)[number];
+    applyObject(mesh, o, data.files);
+    mesh.name = o.name;
+    parent.add(mesh);
+    data.objects.push(o);
+    byId.set(o.id, mesh);
+    register(o, mesh);
+    born.push(mesh);
+    return mesh;
+  };
+  const sourceOf = (obj: THREE.Object3D) => {
+    const o = sources.get(obj);
+    if (!o) throw new Error("対象のオブジェクトがありません");
+    return o;
+  };
+  /** maidも一緒に複製する */
+  const clone = (obj: THREE.Object3D, parent: THREE.Object3D): THREE.Object3D => {
+    const source = sourceOf(obj);
+    const maids = obj.children.filter((c) => sources.has(c));
+    const camera = source.camera && { ...source.camera, no: nextCameraNo(data.objects) };
+    const mesh = add({ ...source, id: crypto.randomUUID(), name: obj.name, camera }, parent);
+    mesh.position.copy(obj.position);
+    mesh.quaternion.copy(obj.quaternion);
+    mesh.scale.copy(obj.scale);
+    mesh.visible = obj.visible;
+    if (obj.userData.recolored) (mesh as unknown as { color: string }).color = source.color;
+    maids.forEach((maid) => clone(maid, mesh));
+    return mesh;
+  };
+  const destroy = (obj: THREE.Object3D) => {
+    if (!sources.has(obj)) return; // 削除済みなら何もしない
+    obj.children.filter((c) => sources.has(c)).forEach(destroy);
+    const o = sources.get(obj)!;
+    sources.delete(obj);
+    obj.removeFromParent();
+    byId.delete(o.id);
+    data.objects.splice(data.objects.indexOf(o), 1);
+    disposeMesh(obj as THREE.Mesh); // 動画もここで止まる
+    born = born.filter((m) => m !== obj);
+    instances = instances.filter((s) => {
+      if (s.obj !== obj) return true;
+      s.start = s.update = undefined;
+      return false;
+    });
+    if (active === o) active = data.objects.filter((x) => x.camera).sort((a, b) => a.camera!.no - b.camera!.no)[0];
+    if (o.type === "sound") sounds.sync(data.objects, data.files);
+  };
   let elapsed = 0;
+  const levels = structuredClone(data.levels ?? []); // 読み込み直せるように、最初の状態を残す
+  let levelId = data.levelId;
+  let next: (typeof levels)[number] | undefined;
   let timers: { at: number; resolve(): void }[] = [];
   const game = {
     /** ゲーム内の時間で待つ。0秒なら次のフレームまで */
     wait: (seconds: number) => new Promise<void>((resolve) => timers.push({ at: elapsed + Math.max(0, Number(seconds) || 0), resolve })),
-    audio: createGameAudio(data.files, data.audioInfo),
+    audio: api.audio,
+    media: api.media,
     struct: (name: string) => createStruct(data.files, String(name)),
-    input: { isDown: (code: string) => held.has(code) },
+    input,
+    screen: {
+      get width() { return innerWidth; },
+      get height() { return innerHeight; },
+      get isFullscreen() { return !!document.fullscreenElement; },
+      /** ブラウザはキーやクリックの直後しか許可しない。成否を返す */
+      fullscreen: () => document.documentElement.requestFullscreen().then(() => true, () => false),
+    },
     find: (name: string) => scene.getObjectByName(name),
+    /** レベルの切り替えは、次のフレームの最初に行う。ゲーム変数とBGMは引き継ぐ */
+    loadLevel(name: string) {
+      const found = levels.find((l) => l.name === name);
+      if (!found) throw new Error(`レベル「${name}」がありません`);
+      next = found;
+    },
+    reloadLevel() { next = levels.find((l) => l.id === levelId); },
+    nextLevel() {
+      const found = levels[levels.findIndex((l) => l.id === levelId) + 1];
+      if (!found) throw new Error("次のレベルがありません");
+      next = found;
+    },
+    /** 複製する。付いているスクリプトも次のフレームから動く */
+    clone(obj: THREE.Object3D) {
+      sourceOf(obj);
+      const copy = clone(obj, obj.parent ?? scene);
+      sounds.sync(data.objects, data.files);
+      return copy;
+    },
+    /** 基本図形を作る */
+    create(shape: Shape, x = 0, y = 0, z = 0) {
+      if (!Object.hasOwn(SHAPES, shape)) throw new Error(`図形「${shape}」はありません`);
+      return add({ ...createObject(shape), position: [Number(x), Number(y), Number(z)] }, scene);
+    },
+    destroy(obj: THREE.Object3D) {
+      if (!obj) throw new Error("対象のオブジェクトがありません");
+      destroy(obj);
+    },
+    /** 2つの間の距離。オブジェクトでもベクトルでも指定できる */
+    distance: (a: Point, b: Point) => worldOf(a).distanceTo(worldOf(b)),
+    /** 対象の方を向く。カメラは写す方向を対象へ向ける */
+    lookAt(obj: THREE.Object3D, target: Point) {
+      obj.lookAt(worldOf(target));
+      if ("cameraNo" in obj) obj.rotateY(Math.PI); // カメラは-Zが前
+    },
     log: (...args: unknown[]) => send("log", args.map(String).join(" ")),
-    flowLog: createFlowLog(),
+    flowLog: createFlowLog((text) => send("log", `(米) ${text}`)),
     vars,
     ui: ui.api,
     camera: {
@@ -148,7 +250,7 @@ async function run(data: GameData) {
     },
   };
 
-  const instances: Instance[] = [];
+  let instances: Instance[] = [];
   const load = (ids: string[], obj: THREE.Mesh | null) => {
     for (const id of ids) {
       const file = data.files.find((f) => f.id === id && f.kind === "js");
@@ -163,6 +265,18 @@ async function run(data: GameData) {
     }
   };
   load(data.globalScripts, null);
+  // ゲーム全体のスクリプトは、レベルを切り替えても動き続ける
+  const globals = new Set(instances);
+  // レベル側の「秒待つ」は、切り替えた後は再開しない
+  let generation = 0;
+  const levelApi = () => {
+    const born = generation;
+    const api = Object.create(game) as typeof game;
+    // レベル側で登録したUIのイベントは、切り替えると消す
+    api.ui = { ...ui.api, onClick: (ref, fn) => ui.api.onClick(ref, fn, true), onInput: (ref, fn) => ui.api.onInput(ref, fn, true) };
+    api.wait = (seconds: number) => game.wait(seconds).then(() => (born === generation ? undefined : new Promise<void>(() => {})));
+    return api;
+  };
   load(data.levelScripts, null);
   data.objects.forEach((o, i) => load(o.scripts ?? [], meshes[i]));
 
@@ -175,11 +289,32 @@ async function run(data: GameData) {
       s.update = undefined;
     };
     try {
-      const result = s[fn]?.(s.obj, game, dt) as Promise<unknown> | undefined;
+      const api = globals.has(s) ? game : (s.api ??= levelApi());
+      const result = s[fn]?.(s.obj, api, dt) as Promise<unknown> | undefined;
       result?.catch?.(fail); // asyncの関数
     } catch (e) {
       fail(e);
     }
+  };
+  const changeLevel = (level: (typeof levels)[number]) => {
+    generation++;
+    levelId = level.id;
+    [...sources.keys()].forEach((mesh) => destroy(mesh));
+    instances = instances.filter((s) => globals.has(s));
+    born = [];
+    for (const c of [perspective, flat]) {
+      c.position.set(0, 5, 8);
+      c.lookAt(0, 0, 0);
+    }
+    const objects = structuredClone(level.objects);
+    const made = objects.map((o) => add(o, scene, true));
+    objects.forEach((o, i) => { if (o.master) byId.get(o.master)?.add(made[i]); });
+    active = objects.filter((o) => o.camera).sort((a, b) => a.camera!.no - b.camera!.no)[0];
+    sounds.sync(data.objects, data.files);
+    const first = instances.length;
+    ui.setLevel([...(data.globalUi ?? []), ...(level.ui ?? [])]);
+    load(level.scripts ?? [], null);
+    instances.slice(first).forEach((s) => call(s, "start"));
   };
   await Promise.all(meshes.map((m) => m.userData.ready)); // モデルがそろってから始める
   instances.forEach((s) => call(s, "start"));
@@ -192,31 +327,74 @@ async function run(data: GameData) {
     eye.matrixWorld.decompose(camera.position, camera.quaternion, new THREE.Vector3());
   };
   let last: number | undefined;
+  // 開発用の引き出し(エディタの再生ウィンドウ)からの操作と、状態の送信
+  let paused = false, step = false, watching = false, sent = 0, frames = 0, fps = 0, since = 0;
+  const show = (v: unknown) => { try { return JSON.stringify(v) ?? String(v); } catch { return String(v); } };
+  addEventListener("message", (e) => {
+    if (!fromEditor(e) || !e.data?.egmDev) return;
+    const { egmDev, value } = e.data;
+    if (egmDev === "watch") watching = !!value;
+    if (egmDev === "pause") paused = !paused;
+    if (egmDev === "step") step = true;
+    if (egmDev === "reload") next = levels.find((l) => l.id === levelId);
+    if (egmDev === "level") next = levels.find((l) => l.id === value);
+  });
+  const report = (time: number) => {
+    frames++;
+    if (time - since >= 1000) { fps = Math.round((frames * 1000) / (time - since)); frames = 0; since = time; }
+    if (!watching || time - sent < 250) return;
+    sent = time;
+    const xyz = (v: THREE.Vector3) => v.toArray().map((n) => Math.round(n * 100) / 100).join(", ");
+    parent.postMessage({ egm: "state", state: {
+      fps, paused, count: data.objects.length, level: levelId, levels: levels.map((l) => ({ id: l.id, name: l.name })),
+      vars: Object.entries(game.vars).map(([k, v]) => `${k} = ${show(v)}`),
+      objects: data.objects.slice(0, 200).map((o) => `${byId.get(o.id)!.name}(${xyz(byId.get(o.id)!.position)})`),
+    } }, "*");
+  };
   renderer.setAnimationLoop((time) => {
     const dt = last === undefined ? 0 : Math.min((time - last) / 1000, 0.1);
     last = time;
-    if (ui.paused()) { // 一時停止中は時間もスクリプトも進めない
+    report(time);
+    // 一時停止中は描くだけ。コマ送りは1フレームだけ進める
+    // UIのレイヤーでの一時停止中も、時間とスクリプトは進めない
+    if ((paused || ui.paused()) && !step && !next) {
       ui.frame();
       follow(); // タイトル画面で止めていてもカメラを使う
       sounds.update(camera, (id) => byId.get(id));
       renderer.render(scene, camera);
+      input.endFrame();
       return;
     }
-    elapsed += dt;
+    const advance = paused ? 1 / 60 : dt;
+    step = false;
+    elapsed += advance;
     const due = timers.filter((t) => t.at <= elapsed);
     timers = timers.filter((t) => t.at > elapsed);
     due.forEach((t) => t.resolve());
-    instances.forEach((s) => call(s, "update", dt));
+    if (next) {
+      const level = next;
+      next = undefined;
+      changeLevel(level);
+    }
+    const fresh = born;
+    born = [];
+    if (fresh.length) {
+      const first = instances.length;
+      fresh.forEach((mesh) => load(sources.get(mesh)?.scripts ?? [], mesh));
+      instances.slice(first).forEach((s) => call(s, "start"));
+    }
+    instances.forEach((s) => call(s, "update", advance));
     ui.frame();
     follow();
     sounds.update(camera, (id) => byId.get(id));
     renderer.render(scene, camera);
+    input.endFrame();
   });
 }
 
 let started = false;
 addEventListener("message", (e) => {
-  if (e.source !== parent || started || !e.data?.egmData) return;
+  if (!fromEditor(e) || started || !e.data?.egmData) return;
   started = true;
   run(e.data.egmData).catch((error) => send("error", String(error)));
 });

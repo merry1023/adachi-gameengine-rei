@@ -56,6 +56,11 @@
 | 視野角・平行投影・映る縦の長さ | `obj.fov` / `obj.ortho` / `obj.size` | カメラ |
 | カメラ番号(読むだけ) | `obj.cameraNo` | カメラ |
 | カメラの切り替え | `game.camera.use(番号か名前)` / `game.camera.current` | |
+| 文字の内容・フォントサイズ | `obj.text` / `obj.fontSize` | テキスト |
+| 背景色・背景の表示・太字 | `obj.background` / `obj.showBackground` / `obj.bold` | テキスト |
+| 文字揃え・フォント | `obj.align` / `obj.font` | テキスト |
+| 面の画像・動画 | `game.media.show(obj, 名前, 面)` など | 基本図形 |
+| 音量(0〜100) | `game.audio.volume(種類, 値)` | |
 
 ## 画面・ブロックで使っている呼び名
 | 用語 | 意味 | コード上の名前 |
@@ -75,8 +80,42 @@
 | 用語 | 意味 | コード上の名前 |
 |---|---|---|
 | master(ご主人さま) | 親オブジェクト | `master` / `obj.master` |
-| maid(メイド) | 子オブジェクト。一覧では長女・次女・三女…と並ぶ | `obj.maid`(直接の子の配列) |
-| 孕めオラァ！ | maidに子を増やす(孫ができる)。起きることは「ご懐妊」 | - |
+| maid(メイド) | 子オブジェクト。一覧には世代(gen2、gen3…)を表示 | `obj.maid`(直接の子の配列) |
+| 孕めオラァ！ | maidとの子を増やす。子はmasterの子になる(孫は次の世代から)。起きることは「ご懐妊」 | - |
 | 解雇 | 親子関係の解除。見た目の位置・回転・大きさは保つ | - |
 
 確認ダイアログは「～しても大丈夫か。」と聞き、ボタンは「大丈夫だ、問題ない。」「大問題だ。」にする。
+
+## 入力と画面(js)
+| 内容 | js |
+|---|---|
+| キーを押した・離した瞬間 | `game.input.isPressed("Space")` / `game.input.isReleased("Space")` |
+| マウスボタン(0左・1中央・2右) | `game.input.isDown("Mouse0")`(`isPressed`・`isReleased`も同じ) |
+| マウスの位置・移動量・ホイール | `game.input.mouse.x / y / nx / ny / dx / dy / wheel / inside` |
+| 画面の大きさ・全画面 | `game.screen.width / height / fullscreen()` |
+
+## 距離と向き(js)
+| 内容 | js |
+|---|---|
+| 2つの間の距離 | `game.distance(a, b)`(オブジェクトかベクトル) |
+| 対象の方を向く | `game.lookAt(obj, target)` |
+
+## 生成(js)
+| 内容 | js |
+|---|---|
+| 複製(maidとスクリプトも) | `game.clone(obj)` |
+| 基本図形を作る | `game.create("box", x, y, z)`(box / sphere / cylinder / cone / pyramid / plane) |
+| 削除(maidも) | `game.destroy(obj)` |
+
+## 打ち止め(ラストオーダー)
+再生中に存在できるオブジェクト数の上限。常識改変で100 / 1000 / 2000 / 5000 / 10000 / 20001個から選ぶ(初期値は20001)。
+
+## レベル切り替え(js)
+| 内容 | js |
+|---|---|
+| 名前を指定して移動 / やり直し / 次へ | `game.loadLevel(名前)` / `game.reloadLevel()` / `game.nextLevel()` |
+
+引き継ぐのはゲーム変数とBGM。ゲーム全体のスクリプトは動き続ける(`start`は最初の1回だけ)。
+
+## 再生ウィンドウ
+再生は独立したウィンドウで行う。開発用の引き出し(ログ・変数・オブジェクト・操作)は、Ctrl+Shiftを押したままD→E→Vで出し、取っ手の右クリックで上下左右を選ぶ。ログ米は `game.flowLog(文字, { history: false, speed: 200 })` のように指定できる。
