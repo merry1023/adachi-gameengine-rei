@@ -1,3 +1,4 @@
+import { timeFx } from "./timefx";
 import { javascript } from "@codemirror/lang-javascript";
 import { hoverTooltip } from "@codemirror/view";
 import { basicSetup, EditorView } from "codemirror";
@@ -32,6 +33,7 @@ export function createCodeView(text: string, onInput: (text: string) => void, on
     doc: text,
     parent: element,
     extensions: [basicSetup, codeTheme(), js ? [javascript(), syncHint] : EditorView.lineWrapping, EditorView.updateListener.of((u) => {
+      for (const t of u.transactions) if (t.isUserEvent("undo") || t.isUserEvent("redo")) timeFx(t.isUserEvent("undo") ? "undo" : "redo");
       if (!u.docChanged) return;
       pending = u.state.doc.toString();
       if (js) onInput(pending); // 再生にすぐ反映する

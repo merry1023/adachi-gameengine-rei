@@ -1,4 +1,5 @@
 // bpファイルの編集画面
+import { timeFx } from "../editor/timefx";
 import * as Blockly from "blockly/core";
 import type { ProjectFile } from "../core/files";
 import { button, dialog, h } from "../editor/dom";
@@ -78,6 +79,12 @@ export function createBpView(element: HTMLElement, file: ProjectFile, onChange: 
     zoom: { controls: true, wheel: true, startScale: 0.9 },
     move: { scrollbars: true, drag: true, wheel: false },
   });
+  // キー操作もメニューもws.undoを通る
+  const undo = ws.undo.bind(ws);
+  ws.undo = (redo: boolean) => {
+    if ((redo ? ws.getRedoStack() : ws.getUndoStack()).length) timeFx(redo ? "redo" : "undo");
+    undo(redo);
+  };
   stage.append(preview);
   // プルダウンや入力欄は標準だと描画領域の中に作られ、狭いと切れたり他の欄の下に隠れたりするので、ページ直下に出す
   Blockly.setParentContainer(document.body);

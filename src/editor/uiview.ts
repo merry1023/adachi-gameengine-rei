@@ -1,4 +1,5 @@
 // UIの編集タブ。部品の一覧はオブジェクト一覧の場所、設定はインスペクタの場所に出す
+import { timeFx } from "./timefx";
 import { mediaType, type ProjectFile } from "../core/files";
 import { ACTIONS, centerOf, containerOf, cornersOf, descendants, newLayer, newNode, NODE_TYPES, parseUi, raise, uiName,
   type Layer, type NodeType, type Size, type UiDoc, type UiNode } from "../core/ui";
@@ -48,6 +49,7 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
   const travel = (from: string[], to: string[]) => {
     const state = from.pop();
     if (!state) return;
+    timeFx(from === past ? "undo" : "redo");
     to.push(JSON.stringify(doc));
     doc = JSON.parse(state);
     persist();

@@ -1,3 +1,4 @@
+import { effectSettings, timeFx } from "./timefx";
 import { showFavorites } from "./favorites";
 import { createCamera, createObject, createText, nextCameraNo, isSceneObject, isShape, SHAPES, type SceneObject, type Shape, type Vec3 } from "../core/scene";
 import { ancestors, canBeMaster, cleanMasters, generation, setMaster, withMaids } from "../core/hierarchy";
@@ -93,6 +94,7 @@ export function createEditor(project: Project) {
   const travel = (from: string[], to: string[]) => {
     const state = from.pop();
     if (!state) return;
+    timeFx(from === past ? "undo" : "redo");
     to.push(snapshot());
     [objects, level.scripts, project.globalScripts, level.ui, project.globalUi] = JSON.parse(state);
     save();
@@ -994,7 +996,7 @@ export function createEditor(project: Project) {
       ...(Object.keys(PANELS) as PanelKey[]).map(windowItem),
       ["左右を入れ替える", () => element.classList.toggle("swap")],
       ["初期状態に戻す", () => { dockAll(); nav.hidden = inspector.hidden = content.element.hidden = false; element.className = "editor"; splitters.reset(); }]]],
-    ["環境設定", () => [["表示設定", () => void displaySettings()], ["コード表示", () => void codeStyleSettings()], ["キー設定", viewport.openKeySettings], ["操作一覧", () => void help()],
+    ["環境設定", () => [["表示設定", () => void displaySettings()], ["コード表示", () => void codeStyleSettings()], ["キー設定", viewport.openKeySettings], ["操作一覧", () => void help()], ["演出", () => void effectSettings()],
       [`${getSource() === "browser" ? "✓" : "　"} ブラウザから読み込む`, () => setSource("browser")],
       [`${getSource() === "folder" ? "✓" : "　"} フォルダから読み込む`, supported ? () => { setSource("folder"); report("次に開くときからフォルダを読み込みます"); } : undefined],
       ["保存先フォルダを選ぶ", supported ? folderAction(chooseFolder) : undefined],
