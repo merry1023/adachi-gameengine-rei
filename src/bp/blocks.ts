@@ -1,4 +1,5 @@
 // 🐾STAND Engine-零用のブロックと、そのJavaScriptへの変換
+import { SYNC_HINTS } from "../core/hints";
 import * as Blockly from "blockly/core";
 import "blockly/blocks";
 import * as ja from "blockly/msg/ja";
@@ -167,7 +168,7 @@ const INFO = [["曲名", "title"], ["アーティスト", "artist"], ["アルバ
 const label = (name: string) => ({ type: "field_label_serializable", name, text: "" });
 
 Blockly.common.defineBlocksWithJsonArray([
-  { type: "egm_wait", message0: "%1 秒待つ", args0: [value("SEC", "Number")], colour: 120, ...statement },
+  { type: "egm_wait", tooltip: SYNC_HINTS.wait, message0: "%1 秒待つ", args0: [value("SEC", "Number")], colour: 120, ...statement },
   { type: "egm_struct_new", message0: "新しい %1", args0: [label("NAME")], output: null, colour: 260 },
   { type: "egm_struct_get", message0: "%1 の %2", args0: [value("S"), label("FIELD")], output: null, inputsInline: true, colour: 260 },
   { type: "egm_struct_set", message0: "%1 の %2 を %3 にする", args0: [value("S"), label("FIELD"), value("VALUE")], colour: 260, ...statement },
@@ -179,7 +180,7 @@ Blockly.common.defineBlocksWithJsonArray([
   { type: "egm_bgm_control", message0: "BGMを %1", args0: [dropdown("DO", BGM)], colour: 290, ...statement },
   { type: "egm_bgm_skip", message0: "BGMを %1 秒 %2", args0: [value("SEC", "Number"), dropdown("DIR", [["進める", "1"], ["戻す", "-1"]])], colour: 290, ...statement },
   { type: "egm_bgm_seek", message0: "BGMを %1 秒の位置に移動", args0: [value("SEC", "Number")], colour: 290, ...statement },
-  { type: "egm_bgm_time", message0: "BGMの再生位置(秒)", output: "Number", colour: 290 },
+  { type: "egm_bgm_time", tooltip: SYNC_HINTS.bgmTime, message0: "BGMの再生位置(秒)", output: "Number", colour: 290 },
   { type: "egm_lyric", message0: "%1 の歌詞 %2 番目の %3", args0: [value("NAME", "String"), value("N", "Number"), dropdown("WHAT", [["時刻(秒)", "lyricTime"], ["直前との差(秒)", "lyricGap"], ["文字", "lyricText"]])], output: null, inputsInline: true, colour: 290 },
   { type: "egm_lyric_count", message0: "%1 の歌詞のフレーズ数", args0: [value("NAME", "String")], output: "Number", inputsInline: true, colour: 290 },
   { type: "egm_audio_info", message0: "%1 の %2", args0: [value("NAME", "String"), dropdown("KEY", INFO)], output: null, inputsInline: true, colour: 290 },
@@ -199,6 +200,12 @@ gen.forBlock["egm_bgm_control"] = (b) => `game.audio.${b.getFieldValue("DO")}();
 gen.forBlock["egm_bgm_skip"] = (b) => `game.audio.skipBgm((${arg(b, "SEC")}) * ${b.getFieldValue("DIR")});\n`;
 gen.forBlock["egm_bgm_seek"] = (b) => `game.audio.seekBgm(${arg(b, "SEC")});\n`;
 gen.forBlock["egm_bgm_time"] = () => ["game.audio.bgmTime()", Order.FUNCTION_CALL];
+// 選んでいる項目に合わせてヒントを変える
+Object.assign(Blockly.Blocks["egm_lyric"], {
+  onchange(this: Blockly.Block) {
+    this.setTooltip(SYNC_HINTS[this.getFieldValue("WHAT")] ?? SYNC_HINTS.lyricTime);
+  },
+});
 gen.forBlock["egm_lyric"] = (b) => [`game.audio.${b.getFieldValue("WHAT")}(${name(b)}, ${arg(b, "N", "1")})`, Order.FUNCTION_CALL];
 gen.forBlock["egm_lyric_count"] = (b) => [`game.audio.lyricCount(${name(b)})`, Order.FUNCTION_CALL];
 gen.forBlock["egm_audio_info"] = (b) => [`game.audio.info(${name(b)})[${field(b, "KEY")}]`, Order.MEMBER];
