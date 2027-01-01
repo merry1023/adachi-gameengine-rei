@@ -303,13 +303,19 @@ async function run(data: GameData) {
   };
 
   let instances: Instance[] = [];
+  // 同じスクリプトを何個に付けても、読み込み(構文の解析)は1回だけにする。変数は呼ぶたびに別々になる
+  const factories = new Map<string, () => unknown>();
   const load = (ids: string[], obj: THREE.Mesh | null) => {
     for (const id of ids) {
       const file = data.files.find((f) => f.id === id && f.kind === "js");
       if (!file) continue;
       try {
-        const factory = new Function(`${file.code ?? ""}
-;return { start: typeof start === "function" ? start : undefined, update: typeof update === "function" ? update : undefined, block: () => typeof egmBlock === "string" ? egmBlock : "" };`);
+        let factory = factories.get(id);
+        if (!factory) {
+          factory = new Function(`${file.code ?? ""}
+;return { start: typeof start === "function" ? start : undefined, update: typeof update === "function" ? update : undefined, block: () => typeof egmBlock === "string" ? egmBlock : "" };`) as () => unknown;
+          factories.set(id, factory);
+        }
         instances.push({ ...(factory() as Script), id: file.id, name: file.name, obj });
       } catch (e) {
         send("error", `${file.name}: ${e}`, { file: file.id });
@@ -400,7 +406,7 @@ async function run(data: GameData) {
     sent = time;
     const xyz = (v: THREE.Vector3) => v.toArray().map((n) => Math.round(n * 100) / 100).join(", ");
     parent.postMessage({ egm: "state", state: {
-      fps, paused, count: data.objects.length, level: levelId, levels: levels.map((l) => ({ id: l.id, name: l.name })),
+      fps, paused, count: data.objects.length, draws: renderer.info.render.calls, triangles: renderer.info.render.triangles, level: levelId, levels: levels.map((l) => ({ id: l.id, name: l.name })),
       vars: [...Object.entries(game.vars).map(([k, v]) => `${k} = ${show(v)}`), ...Object.entries(game.local).map(([k, v]) => `(ローカル) ${k} = ${show(v)}`)],
       objects: data.objects.slice(0, 200).map((o) => `${byId.get(o.id)!.name}(${xyz(byId.get(o.id)!.position)})`),
     } }, "*");
