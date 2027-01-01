@@ -41,6 +41,9 @@ export function references(project: Project): Ref[] {
       add([o.asset, ...Object.values(o.faces ?? {}), ...(o.scripts ?? [])], `レベル「${level.name}」の${o.name}`, { levelId: level.id, objectId: o.id });
     }
   }
+  for (const o of (project.stash ?? []).filter(isSceneObject)) {
+    add([o.asset, ...Object.values(o.faces ?? {}), ...(o.scripts ?? [])], `退避スペースの${o.name}`);
+  }
   for (const f of project.files ?? []) {
     if (f.kind === "ui") walkAssets(parse(f.code), (id) => void add([id], f.name, { fileId: f.id }));
   }
@@ -74,7 +77,8 @@ export function checkAssets(project: Project) {
 export function replaceAsset(project: Project, from: string, to: string) {
   let count = 0;
   const swap = (id?: string) => (id === from ? (count++, to) : id);
-  for (const level of project.levels) {
+  const holders: { objects: unknown[] }[] = [...project.levels, ...(project.stash ? [{ get objects() { return project.stash!; }, set objects(v) { project.stash = v as SceneObject[]; } }] : [])];
+  for (const level of holders) {
     level.objects = level.objects.map((raw) => {
       if (!isSceneObject(raw)) return raw;
       const o: SceneObject = { ...raw };

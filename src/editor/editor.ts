@@ -1,3 +1,4 @@
+import { showStash } from "./stash";
 import { effectSettings, timeFx } from "./timefx";
 import { showFavorites } from "./favorites";
 import { createCamera, createObject, createText, nextCameraNo, isSceneObject, isShape, SHAPES, type SceneObject, type Shape, type Vec3 } from "../core/scene";
@@ -41,7 +42,7 @@ export function createEditor(project: Project) {
   const status = h("span", { role: "status" });
 
   const files = (project.files ??= []);
-  const snapshot = () => JSON.stringify([objects, level.scripts ?? [], project.globalScripts ?? [], level.ui ?? [], project.globalUi ?? []]);
+  const snapshot = () => JSON.stringify([objects, level.scripts ?? [], project.globalScripts ?? [], level.ui ?? [], project.globalUi ?? [], project.stash ?? []]);
   const record = () => {
     past.push(snapshot());
     if (past.length > 100) past.shift();
@@ -96,7 +97,7 @@ export function createEditor(project: Project) {
     if (!state) return;
     timeFx(from === past ? "undo" : "redo");
     to.push(snapshot());
-    [objects, level.scripts, project.globalScripts, level.ui, project.globalUi] = JSON.parse(state);
+    [objects, level.scripts, project.globalScripts, level.ui, project.globalUi, project.stash] = JSON.parse(state);
     save();
     render();
   };
@@ -287,6 +288,7 @@ export function createEditor(project: Project) {
   /** 2つの状態の違いを、短い言葉にする */
   const describe = (before: string, after: string) => {
     const a = JSON.parse(before), b = JSON.parse(after);
+    if (a[5].length !== b[5].length && a[0].length !== b[0].length) return a[5].length < b[5].length ? "一時退避" : "退避スペースから戻す";
     const old = new Map<string, SceneObject>(a[0].map((o: SceneObject) => [o.id, o]));
     const next = new Map<string, SceneObject>(b[0].map((o: SceneObject) => [o.id, o]));
     const names = (list: SceneObject[]) => (list.length > 2 ? `${list[0].name} ほか${list.length - 1}件` : list.map((o) => o.name).join("、"));
@@ -316,6 +318,48 @@ export function createEditor(project: Project) {
     d.onclose = () => d.remove();
     activeDocument().body.append(d);
     d.showModal();
+  };
+
+  /** 選んだものを、maidと一緒にシーンの外へ移す */
+  const stashSelected = () => {
+    const ids = withMaids(objects, selected);
+    // masterを残していく場合は、見た目の位置を保って切り離す
+    let next = objects;
+    for (const id of ids) {
+      const master = next.find((o) => o.id === id)!.master;
+      if (master && !ids.includes(master)) next = setMaster(next, id, undefined).objects;
+    }
+    record();
+    project.stash = [...(project.stash ?? []), ...next.filter((o) => ids.includes(o.id))];
+    objects = next.filter((o) => !ids.includes(o.id));
+    selected = [];
+    save();
+    render();
+    report("一時退避しました(編集メニューから戻せます)");
+  };
+  const stashSpace = () => {
+    const family = (id: string) => withMaids(project.stash ?? [], [id]);
+    showStash(project.stash ?? [], (id) => {
+      const ids = family(id);
+      record();
+      for (const o of (project.stash ?? []).filter((o) => ids.includes(o.id))) {
+        const copy = structuredClone(o);
+        if (copy.camera && objects.some((x) => x.camera?.no === copy.camera!.no)) copy.camera.no = nextCameraNo(objects);
+        objects = [...objects, copy];
+      }
+      project.stash = project.stash!.filter((o) => !ids.includes(o.id));
+      selected = [id];
+      show();
+      save();
+      render();
+    }, (id) => void confirmDialog("退避中のオブジェクトを削除しても大丈夫か。").then((ok) => {
+      if (!ok) return;
+      const ids = family(id);
+      record();
+      project.stash = project.stash!.filter((o) => !ids.includes(o.id));
+      save();
+      render();
+    }));
   };
 
   const toggleMute = () => {
@@ -366,6 +410,7 @@ export function createEditor(project: Project) {
     if (list.some((o) => o.group)) items.push(["グループ解除", () => setGroup(undefined)]);
     if (list.length === 1 && list[0].master && canBeMaster(list[0])) items.push(["孕めオラァ！", () => breed(list[0])]);
     if (list.some((o) => o.master)) items.push(["解雇", dismiss]);
+    items.push(["一時退避", stashSelected]);
     // 画像・音(インポートしたファイル)は編集できない
     if (list.length === 1) items.push(["ポリゴン編集", editable(list[0]) && !list[0].locked ? () => { show(); viewport.startEdit(list[0].id); } : undefined]);
     const audio = list.filter((o) => o.type === "sound");
@@ -987,7 +1032,7 @@ export function createEditor(project: Project) {
   };
   const menus: Parameters<typeof createMenubar>[0] = [
     ["ファイル", () => [["ホームへ戻る", () => { location.hash = ""; }]]],
-    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索・コマンド(Ctrl+P)", search], ["アセットの確認(未使用・参照切れ)", inspectAssets], ["お気に入り", favorites], ["非表示をすべて解除", concealed.size ? revealAll : undefined], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["MANDAM", () => travel(past, future)], ["キング・クリムゾン", () => travel(future, past)], ["操作履歴", history],
+    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索・コマンド(Ctrl+P)", search], ["アセットの確認(未使用・参照切れ)", inspectAssets], ["お気に入り", favorites], ["一時退避スペース", stashSpace], ["非表示をすべて解除", concealed.size ? revealAll : undefined], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["MANDAM", () => travel(past, future)], ["キング・クリムゾン", () => travel(future, past)], ["操作履歴", history],
       ["複製", selected.length && !viewport.editing ? duplicate : undefined], ["削除", selected.length && !viewport.editing ? remove : undefined]]],
     ["常識改変", () => [["常識改変を開く", async () => { if (await updateProjectSettings(project)) { document.querySelector("h1")!.textContent = project.name; backup(); } }]]],
     ["UI", () => [["新しいUIファイル", () => { content.element.hidden = false; element.classList.remove("no-content"); content.createUi(); }]]],

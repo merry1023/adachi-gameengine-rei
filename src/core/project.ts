@@ -1,3 +1,4 @@
+import type { SceneObject } from "./scene";
 import { createObject } from "./scene";
 
 import type { ProjectFile } from "./files";
@@ -23,6 +24,7 @@ export interface Project {
   updatedAt: number;
   memo?: string; // 制作メモ(ゲームには表示しない)
   palette?: string[]; // 登録した色
+  stash?: SceneObject[]; // 一時退避スペース(ゲームには出さない)
 }
 
 export function createProject(name: string): Project {
