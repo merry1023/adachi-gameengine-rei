@@ -14,7 +14,9 @@ import type { Project } from "../core/project";
 import { saveProject } from "../core/storage";
 import { attachBox } from "./attach";
 import { createCodeView } from "./code";
-import { createMenubar, type MenuItem } from "./menubar";
+import { createMenubar, setCompact, type MenuItem } from "./menubar";
+import { shortcutLabel, shortcutOf, shortcutSettings } from "./shortcuts";
+import { guideSeen, startGuide, type GuideStep } from "./guide";
 import { updateProjectSettings } from "./settings";
 import { codeStyleSettings } from "./codestyle";
 import { restoreDialog } from "./restore";
@@ -475,6 +477,7 @@ export function createEditor(project: Project) {
   const startPlay = async (fromStart = false, showLog = false, fullscreen = false, size = project.screen) => {
     if (starting) return;
     stopPlay?.();
+    playedInGuide = true;
     const win = openPlayWindow();
     if (!win) {
       const note = h("p", {}, "ブラウザのアドレスバーで、このサイトのポップアップを「常に許可」にしてください。");
@@ -1022,7 +1025,7 @@ export function createEditor(project: Project) {
   ]);
   // 入力中やコードエディタ内でも開けるように、先に受け取る
   listenAll("keydown", (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.code !== "KeyP") return;
+    if (shortcutOf(e) !== "search") return;
     e.preventDefault(); // ブラウザの印刷を出さない
     if (!(e.target as HTMLElement).ownerDocument.querySelector("dialog[open]")) search();
   }, { capture: true, signal: abort.signal });
@@ -1031,15 +1034,14 @@ export function createEditor(project: Project) {
     // ファイルのタブを開いているウィンドウでは、オブジェクトを操作しない
     if ((current && (e.view === window || !detached.has("scene"))) || t.closest(".cm-editor")) return;
     if (t.matches("input, textarea, select") || t.ownerDocument.querySelector("dialog[open]")) return;
-    const mod = e.ctrlKey || e.metaKey;
+    const action = shortcutOf(e);
     // ポリゴン編集中はオブジェクトの複製・削除をしない
-    if (viewport.editing && (e.code === "Delete" || e.code === "Backspace" || (mod && e.code === "KeyD"))) return e.preventDefault();
-    if (mod && e.code === "KeyZ") travel(e.shiftKey ? future : past, e.shiftKey ? past : future);
-    else if (mod && e.code === "KeyY") travel(future, past);
-    else if (mod && e.code === "KeyD") duplicate();
-    else if (mod && e.code === "KeyA" && !viewport.editing) select(objects.map((o) => o.id).filter(pickable));
-    else if (mod) return;
-    else if (e.code === "Delete" || e.code === "Backspace") remove();
+    if (viewport.editing && (action === "delete" || action === "duplicate")) return e.preventDefault();
+    if (action === "undo") travel(past, future);
+    else if (action === "redo") travel(future, past);
+    else if (action === "duplicate") duplicate();
+    else if (action === "selectAll" && !viewport.editing) select(objects.map((o) => o.id).filter(pickable));
+    else if (action === "delete") remove();
     else return;
     e.preventDefault();
   }, { signal: abort.signal });
@@ -1088,6 +1090,24 @@ export function createEditor(project: Project) {
   const windowItem = (key: PanelKey): [string, () => void] =>
     detached.has(key) ? [`${PANELS[key]}を元に戻す`, () => dock(key)] : [`${PANELS[key]}を別ウィンドウに`, () => detach(key)];
 
+  const showGuide = () => {
+    let count = 0, places = "", scripts = 0;
+    const where = () => JSON.stringify(objects.map((o) => o.position));
+    const scriptCount = () => files.filter((f) => f.kind === "js" || f.kind === "bp").length;
+    const steps: GuideStep[] = [
+      { title: "オブジェクトを置く", text: "左の「＋ 追加」から、好きな図形を1つ追加してください。",
+        begin: () => (count = objects.length), done: () => objects.length > count },
+      { title: "動かす", text: "3Dビューでオブジェクトを選び、矢印のハンドルをドラッグして動かしてください。",
+        begin: () => (places = where()), done: () => where() !== places },
+      { title: "処理を作る", text: "下の「コンテンツ」の＋から、js か bp のファイルを作ってください。",
+        begin: () => (scripts = scriptCount()), done: () => scriptCount() > scripts },
+      { title: "再生する", text: "右上の「▶ 再生」を押して、ゲームを動かしてください。", done: () => playedInGuide },
+    ];
+    playedInGuide = false;
+    startGuide(steps, abort.signal);
+  };
+  let playedInGuide = false;
+
   const help = () => dialog("操作一覧", "閉じる", ...[
     "1: カメラ操作 / 2: オブジェクト操作",
     "ドラッグで四角選択 / Shift+クリックで複数選択 / 右クリックでメニュー",
@@ -1095,8 +1115,8 @@ export function createEditor(project: Project) {
     "G 移動 / R 回転 / S 拡大縮小 → X・Y・Zで軸(Yが上) → 数値(-可)",
     "クリック・Enterで確定 / Esc・右クリックで取消",
     "カメラ: ホイール押し込みドラッグで回転、Shift併用で移動",
-    "Ctrl+P 検索・コマンド(名前や種類で絞り込み)",
-    "Ctrl+Z MANDAM / Ctrl+Y キング・クリムゾン / Ctrl+D 複製 / Delete 削除",
+    `${shortcutLabel("search")} 検索・コマンド(名前や種類で絞り込み)`,
+    `${shortcutLabel("undo")} MANDAM / ${shortcutLabel("redo")} キング・クリムゾン / ${shortcutLabel("duplicate")} 複製 / ${shortcutLabel("delete")} 削除`,
   ].map((t) => h("p", {}, t)));
   const displaySettings = async () => {
     const view = h("select", {}, h("option", { value: "below" }, "アイコンの下に名前"),
@@ -1130,7 +1150,7 @@ export function createEditor(project: Project) {
   };
   const menus: Parameters<typeof createMenubar>[0] = [
     ["ファイル", () => [["ホームへ戻る", () => { location.hash = ""; }]]],
-    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索・コマンド(Ctrl+P)", search], ["アセットの確認(未使用・参照切れ)", inspectAssets], ["お気に入り", favorites], ["一時退避スペース", stashSpace], ["非表示をすべて解除", concealed.size ? revealAll : undefined], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["MANDAM", () => travel(past, future)], ["キング・クリムゾン", () => travel(future, past)], ["操作履歴", history],
+    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索・コマンド", search], ["アセットの確認(未使用・参照切れ)", inspectAssets], ["お気に入り", favorites], ["一時退避スペース", stashSpace], ["非表示をすべて解除", concealed.size ? revealAll : undefined], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["MANDAM", () => travel(past, future)], ["キング・クリムゾン", () => travel(future, past)], ["操作履歴", history],
       ["複製", selected.length && !viewport.editing ? duplicate : undefined], ["削除", selected.length && !viewport.editing ? remove : undefined]]],
     ["常識改変", () => [["常識改変を開く", async () => { if (await updateProjectSettings(project)) { document.querySelector("h1")!.textContent = project.name; backup(); } }]]],
     ["UI", () => [["新しいUIファイル", () => { content.element.hidden = false; element.classList.remove("no-content"); content.createUi(); }]]],
@@ -1138,9 +1158,10 @@ export function createEditor(project: Project) {
       shown("コンテンツ", content.element, "content"),
       ...(Object.keys(PANELS) as PanelKey[]).map(windowItem),
       ["左右を入れ替える", () => element.classList.toggle("swap")],
+      [`${menubar.classList.contains("compact") ? "✓" : "　"} メニューを☰にまとめる`, () => setCompact(menubar, !menubar.classList.contains("compact"))],
       ...workspaceItems(currentLayout, applyLayout, report),
       ["初期状態に戻す", () => { dockAll(); nav.hidden = inspector.hidden = content.element.hidden = false; element.className = "editor"; splitters.reset(); }]]],
-    ["環境設定", () => [["表示設定", () => void displaySettings()], ["コード表示", () => void codeStyleSettings()], ["キー設定", viewport.openKeySettings], ["操作一覧", () => void help()], ["演出", () => void effectSettings()],
+    ["環境設定", () => [["表示設定", () => void displaySettings()], ["コード表示", () => void codeStyleSettings()], ["キー設定", viewport.openKeySettings], ["ショートカット設定", () => void shortcutSettings(report)], ["操作一覧", () => void help()], ["はじめてガイド", showGuide], ["演出", () => void effectSettings()],
       [`${getSource() === "browser" ? "✓" : "　"} ブラウザから読み込む`, () => setSource("browser")],
       [`${getSource() === "folder" ? "✓" : "　"} フォルダから読み込む`, supported ? () => { setSource("folder"); report("次に開くときからフォルダを読み込みます"); } : undefined],
       ["保存先フォルダを選ぶ", supported ? folderAction(chooseFolder) : undefined],
@@ -1148,6 +1169,7 @@ export function createEditor(project: Project) {
       ["フォルダへの保存をやめる", supported ? () => void clearFolder().then(() => report("フォルダへの保存を解除しました")) : undefined]]],
   ];
   const menubar = createMenubar(menus, abort.signal);
+  if (!guideSeen()) queueMicrotask(showGuide);
   const playItems: [string, () => void][] = [
     ["編集中のレベルから再生", () => void startPlay()],
     ["開始レベルから再生(本番と同じ)", () => void startPlay(true)],

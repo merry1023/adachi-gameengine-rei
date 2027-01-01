@@ -7,7 +7,7 @@ import { createAddMenu } from "./addmenu";
 import { catalog, type Assets } from "./catalog";
 import { generate, UNUSABLE_MESSAGE, unusableName } from "./compile";
 import { createMultiSelect, DISABLED_BY_USER } from "./multiselect";
-import "./blocks";
+import { javascriptGenerator as gen } from "blockly/javascript";
 import { setUiFiles } from "./uiblocks";
 
 // 変数名の入力は、ブラウザ標準の入力欄ではなくエディタのダイアログを使う
@@ -41,6 +41,30 @@ registry.register({
     Blockly.Events.setGroup(false);
   },
 });
+
+registry.register({
+  id: "egm_help",
+  scopeType: Blockly.ContextMenuRegistry.ScopeType.BLOCK,
+  weight: 100,
+  displayText: "このブロックの説明",
+  preconditionFn: () => "enabled",
+  callback: (scope: Blockly.ContextMenuRegistry.Scope) => void explain((scope as { block: Blockly.BlockSvg }).block),
+});
+
+/** ブロックの説明と、そのブロックから作られるJavaScript */
+function explain(block: Blockly.BlockSvg) {
+  let code = "";
+  try {
+    gen.STATEMENT_PREFIX = null;
+    gen.init(block.workspace);
+    const made = gen.blockToCode(block, true);
+    code = gen.finish(Array.isArray(made) ? made[0] : made).trim();
+  } catch { /* 単体では変換できないブロックは、説明だけ出す */ }
+  return dialog("このブロックの説明", "閉じる",
+    h("p", {}, h("strong", {}, block.toString())),
+    h("p", {}, block.getTooltip() || "ブロックに書かれた言葉のとおりに動きます。"),
+    ...(code ? [h("p", { className: "note" }, "作られるJavaScript:"), h("pre", { className: "block-code" }, code)] : []));
+}
 
 // テーマは同じ名前で2回登録できないので、ここで1回だけ作る
 const DARK = Blockly.Theme.defineTheme("egm-dark", {
