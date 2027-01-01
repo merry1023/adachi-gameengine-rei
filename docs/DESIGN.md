@@ -150,6 +150,8 @@
   - `game.audio.volume("bgm" | "se" | "ambient" | "video" | "all", 0〜100)`
   - 面は `"all"` `"front"` `"back"` `"right"` `"left"` `"top"` `"bottom"` `"side"`
 
+- ✅ bpのコメントブロック、ブロックの右クリックで無効化(幻想殺し)
+
 ### 保留
 - ⬜ 鏡を作成可能にする(設計が難しく端末の性能にも左右されるため、まだ着手しない)
 

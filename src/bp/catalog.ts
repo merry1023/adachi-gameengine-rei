@@ -150,6 +150,7 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
       item("基本図形を作る", "egm_create", { inputs: { X: num(0), Y: num(1), Z: num(0) } }),
       item("作った基本図形(値)", "egm_created", { inputs: { X: num(0), Y: num(1), Z: num(0) } }),
       item("削除する", "egm_destroy", { inputs: { T: me } })),
+    item("コメント(メモ書き)", "egm_comment"),
     { label: "画像・動画", children: media },
     { label: "音", children: audio },
     { label: "構造体・一方通行(アクセラレータ)", children: structs },
