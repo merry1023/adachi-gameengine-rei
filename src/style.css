@@ -214,3 +214,8 @@ body.play-window { margin:0; padding:0; height:100vh; overflow:hidden; display:b
 .asset-dialog { width:min(480px, 92vw); }
 .add-row { display:flex; } .add-row > button:first-child { flex:1; min-width:0; }
 .palette { display:flex; flex-wrap:wrap; gap:4px; } .palette button[aria-label] { width:24px; height:24px; padding:0; }
+.sync-hint { max-width:360px; padding:6px 8px; white-space:pre-wrap; background:var(--panel); color:var(--ink); }
+.font-picker > button { width:100%; text-align:left; }
+.font-list { display:flex; flex-direction:column; max-height:40vh; overflow:auto; border:1px solid var(--line); background:var(--panel); }
+.font-list[hidden] { display:none; }
+.font-list button { flex-shrink:0; text-align:left; border-color:transparent; }

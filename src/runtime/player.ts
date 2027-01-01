@@ -1,3 +1,4 @@
+import { loadFonts } from "../core/fonts";
 import { showLoading } from "./loading";
 import { createObject, nextCameraNo, SHAPES, type Shape } from "../core/scene";
 // サンドボックスiframe内で動くゲーム本体(書き出しでも使う予定)
@@ -52,6 +53,7 @@ const worldOf = (p: Point) => {
 let hideLoading = async () => {};
 
 async function run(data: GameData) {
+  await loadFonts(JSON.stringify([data.objects, data.levels, data.files.map((f) => f.code)])); // 文字を描く前にそろえる
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   document.body.append(renderer.domElement);
   const scene = new THREE.Scene();

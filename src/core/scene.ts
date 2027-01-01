@@ -1,3 +1,4 @@
+import { EXTRA_FONTS } from "./fonts";
 export const SHAPES = {
   box: "立方体", sphere: "球", cylinder: "円柱", cone: "円錐", pyramid: "三角錐", plane: "平面",
 } as const;
@@ -5,7 +6,8 @@ export type Shape = keyof typeof SHAPES;
 export type Vec3 = [number, number, number];
 export type ObjectType = Shape | "mesh" | "image" | "sound" | "model" | "camera" | "text"; // mesh=結合したオブジェクト
 
-export const FONTS = { gothic: "ゴシック", mincho: "明朝", mono: "等幅" } as const;
+export const FONTS: Record<string, string> = { gothic: "ゴシック", mincho: "明朝", mono: "等幅",
+  ...Object.fromEntries(EXTRA_FONTS.map((f) => [f.id, f.label])) };
 export const ALIGNS = { left: "左揃え", center: "中央揃え", right: "右揃え" } as const;
 /** テキストオブジェクトの中身。sizeは文字の大きさ(100で高さ約1マス) */
 export interface TextData {
@@ -70,7 +72,9 @@ export function createText(): SceneObject {
     text: { content: "テキスト", size: 48, color: "#ffffff", background: "#1c2430", showBackground: true, bold: false, align: "center", font: "gothic" } };
 }
 
-const isText = (t: any) => typeof t?.content === "string" && Number.isFinite(t.size) && typeof t.color === "string" &&
+// 削除したフォントを使っていた文字が消えないように、ゴシックに置き換える
+const REMOVED_FONTS = ["shigoto", "asobi", "crayon"];
+const isText = (t: any) => (REMOVED_FONTS.includes(t?.font) && (t.font = "gothic"), true) && typeof t?.content === "string" && Number.isFinite(t.size) && typeof t.color === "string" &&
   typeof t.background === "string" && Object.hasOwn(ALIGNS, t.align) && Object.hasOwn(FONTS, t.font);
 
 export const nextCameraNo = (objects: SceneObject[]) => Math.max(0, ...objects.map((o) => o.camera?.no ?? 0)) + 1;

@@ -6,6 +6,7 @@ import { allowFolder, folderState, getSource, openFromFolder, setSource, support
 import { button, confirmDialog, h } from "./editor/dom";
 import { renderHome } from "./editor/home";
 import { createEditor } from "./editor/editor";
+import { loadFonts } from "./core/fonts";
 import "./style.css";
 
 const root = document.getElementById("app")!;
@@ -50,6 +51,7 @@ async function route() {
     }
     const header = h("header", {}, h("a", { href: "#" }, "ホームへ戻る"), h("h1", {}, project.name));
     try {
+      await loadFonts(JSON.stringify(project.levels)); // 使っている追加フォントを先にそろえる
       editor = createEditor(project);
       root.replaceChildren(header, editor.element);
     } catch {

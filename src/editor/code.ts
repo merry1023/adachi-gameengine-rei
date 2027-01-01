@@ -1,7 +1,20 @@
 import { javascript } from "@codemirror/lang-javascript";
+import { hoverTooltip } from "@codemirror/view";
 import { basicSetup, EditorView } from "codemirror";
 import { codeTheme, watchCode } from "./codestyle";
 import { h } from "./dom";
+import { SYNC_HINTS } from "../core/hints";
+
+// game.wait や game.audio.lyricTime などに重ねるとヒントを出す
+const syncHint = hoverTooltip((view, pos) => {
+  const line = view.state.doc.lineAt(pos);
+  for (const found of line.text.matchAll(/\bgame\.(?:audio\.)?(lyricTime|lyricGap|bgmTime|wait)\b/g)) {
+    const from = line.from + found.index, to = from + found[0].length;
+    if (pos < from || pos > to) continue;
+    return { pos: from, end: to, create: () => ({ dom: h("div", { className: "sync-hint" }, SYNC_HINTS[found[1]]) }) };
+  }
+  return null;
+});
 
 /** onInputは入力のたび、onSaveは少し手が止まったときに呼ぶ */
 export function createCodeView(text: string, onInput: (text: string) => void, onSave: () => void, js = true) {
@@ -18,7 +31,7 @@ export function createCodeView(text: string, onInput: (text: string) => void, on
   const view = new EditorView({
     doc: text,
     parent: element,
-    extensions: [basicSetup, codeTheme(), js ? javascript() : EditorView.lineWrapping, EditorView.updateListener.of((u) => {
+    extensions: [basicSetup, codeTheme(), js ? [javascript(), syncHint] : EditorView.lineWrapping, EditorView.updateListener.of((u) => {
       if (!u.docChanged) return;
       pending = u.state.doc.toString();
       if (js) onInput(pending); // 再生にすぐ反映する
