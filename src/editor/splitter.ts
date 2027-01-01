@@ -46,5 +46,9 @@ export function createSplitters(editor: HTMLElement, elements: Record<Panel, HTM
     bar.ondblclick = () => { delete sizes[key]; apply(); save(); };
     editor.append(bar);
   }
-  return { reset() { sizes = {}; apply(); save(); } };
+  return {
+    reset() { sizes = {}; apply(); save(); },
+    get: () => ({ ...sizes }) as Record<string, number>,
+    set(next: Record<string, number>) { sizes = { ...next }; apply(); save(); },
+  };
 }

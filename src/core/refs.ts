@@ -37,7 +37,7 @@ export function references(project: Project): Ref[] {
   for (const level of project.levels) {
     add(level.scripts, `レベル「${level.name}」`, { levelId: level.id });
     add(level.ui, `レベル「${level.name}」のUI`, { levelId: level.id });
-    for (const o of level.objects.filter(isSceneObject)) {
+    for (const o of [...level.objects, ...(level.stash ?? [])].filter(isSceneObject)) {
       add([o.asset, ...Object.values(o.faces ?? {}), ...(o.scripts ?? [])], `レベル「${level.name}」の${o.name}`, { levelId: level.id, objectId: o.id });
     }
   }
@@ -75,13 +75,15 @@ export function replaceAsset(project: Project, from: string, to: string) {
   let count = 0;
   const swap = (id?: string) => (id === from ? (count++, to) : id);
   for (const level of project.levels) {
-    level.objects = level.objects.map((raw) => {
+    const replace = (raw: unknown) => {
       if (!isSceneObject(raw)) return raw;
       const o: SceneObject = { ...raw };
       if (o.asset) o.asset = swap(o.asset);
       if (o.faces) o.faces = Object.fromEntries(Object.entries(o.faces).map(([k, v]) => [k as Face, swap(v)!]));
       return o;
-    });
+    };
+    level.objects = level.objects.map(replace);
+    if (level.stash) level.stash = level.stash.map(replace);
   }
   const changedFiles: string[] = [];
   for (const f of project.files ?? []) {

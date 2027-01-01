@@ -260,3 +260,9 @@ for (const type of LOOPS) {
     this.moveInputBefore("AGAIN_ROW", "DO");
   };
 }
+
+// コメント。メモを書くだけで、何も実行しない
+Blockly.common.defineBlocksWithJsonArray([
+  { type: "egm_comment", message0: "// %1", args0: [{ type: "field_input", name: "TEXT", text: "コメント" }], colour: "#6b7280", ...statement },
+]);
+gen.forBlock["egm_comment"] = (b) => `// ${String(b.getFieldValue("TEXT")).replace(/[\r\n\u2028\u2029]+/g, " ")}\n`;

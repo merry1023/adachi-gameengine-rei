@@ -12,7 +12,7 @@ const check = (label: string, checked: boolean, change: (on: boolean) => void) =
   return h("label", { className: "check" }, input, label);
 };
 
-export function textFields(o: SceneObject, patch: Change, redraw: () => void) {
+export function textFields(o: SceneObject, patch: Change, redraw: () => void, swatches: (apply: (color: string) => void) => Node) {
   const t = o.text!;
   const set = (change: Partial<TextData>) => patch({ text: { ...t, ...change } });
   const content = h("textarea", { value: t.content, rows: 3, maxLength: 2000 });
@@ -34,8 +34,10 @@ export function textFields(o: SceneObject, patch: Change, redraw: () => void) {
     h("label", {}, "内容", content),
     h("label", {}, "フォントサイズ", size),
     h("label", {}, "文字色", color("color")),
+    swatches((c) => set({ color: c })),
     check("背景を表示", t.showBackground, (on) => set({ showBackground: on })),
     h("label", {}, "背景色", color("background")),
+    swatches((c) => set({ background: c })),
     check("太字", t.bold, (on) => set({ bold: on })),
     h("label", {}, "文字揃え", choice("align", ALIGNS)),
     h("label", {}, "フォント", choice("font", FONTS)),

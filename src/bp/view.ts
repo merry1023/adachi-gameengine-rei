@@ -23,6 +23,29 @@ Blockly.dialog.setPrompt((message, initial, done) => {
   void dialog(message, "決定", h("label", {}, "名前", input), warning).then((ok) => done(ok ? input.value : null));
 });
 
+/** 複数選択を、右クリックメニューから引けるようにする */
+const multiSelects = new WeakMap<Blockly.Workspace, ReturnType<typeof createMultiSelect>>();
+const MANUAL = "MANUALLY_DISABLED";
+// 無効化は「幻想殺し」。標準の項目はツールボックスがないと出ないので、作り直す
+const registry = Blockly.ContextMenuRegistry.registry;
+if (registry.getItem("blockDisable")) registry.unregister("blockDisable");
+registry.register({
+  id: "egm_disable",
+  scopeType: Blockly.ContextMenuRegistry.ScopeType.BLOCK,
+  weight: 0, // 一番上に出す
+  displayText: (scope: Blockly.ContextMenuRegistry.Scope) =>
+    ((scope as { block: Blockly.BlockSvg }).block.hasDisabledReason(MANUAL) ? "有効化" : "幻想殺し(無効化)"),
+  preconditionFn: () => "enabled",
+  callback: (scope: Blockly.ContextMenuRegistry.Scope) => {
+    const block = (scope as { block: Blockly.BlockSvg }).block;
+    const disable = !block.hasDisabledReason(MANUAL);
+    const many = multiSelects.get(block.workspace)?.selected() ?? [];
+    Blockly.Events.setGroup(true);
+    for (const b of many.includes(block) ? many : [block]) b.setDisabledReason(disable, MANUAL);
+    Blockly.Events.setGroup(false);
+  },
+});
+
 // テーマは同じ名前で2回登録できないので、ここで1回だけ作る
 const DARK = Blockly.Theme.defineTheme("egm-dark", {
   name: "egm-dark",
@@ -66,7 +89,7 @@ export function createBpView(element: HTMLElement, file: ProjectFile, onChange: 
 
   const bar = h("div", { className: "toolbar" }, add, toggle,
     button("整頓", () => ws.cleanUp()), button("コンパイル(jsを書き出す)", onCompile),
-    h("span", { className: "note" }, "右クリックでも追加できます。イベントにつないだブロックが動きます。"));
+    h("span", { className: "note" }, "背景の右クリックで追加、ブロックの右クリックで無効化などができます。イベントにつないだブロックが動きます。"));
   element.replaceChildren(bar, stage, menu.element);
 
   const ws = Blockly.inject(stage, {
@@ -111,8 +134,15 @@ export function createBpView(element: HTMLElement, file: ProjectFile, onChange: 
   };
   warnNames();
   const multi = createMultiSelect(ws, stage);
+  multiSelects.set(ws, multi);
   ws.clearUndo();
   ws.addChangeListener(Blockly.Events.disableOrphans);
+  // コメントはどこに置いてもよいので、つながっていなくても灰色にしない
+  ws.addChangeListener(() => {
+    for (const b of ws.getBlocksByType("egm_comment", false)) {
+      if (b.hasDisabledReason("ORPHANED_BLOCK")) b.setDisabledReason(false, "ORPHANED_BLOCK");
+    }
+  });
   ws.addChangeListener((e) => {
     if (broken || e.isUiEvent) return;
     showCode();

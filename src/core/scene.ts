@@ -49,6 +49,7 @@ export interface SceneObject {
   master?: string; // 親オブジェクトのID
   locked?: boolean; // クラフトワーク(固定)
   memo?: string; // 制作メモ(ゲームには表示しない)
+  favorite?: boolean;
   camera?: CameraData;
   text?: TextData;
   faces?: Partial<Record<Face, string>>; // 面に表示する画像・動画の素材ID

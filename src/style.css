@@ -212,3 +212,10 @@ body.play-window { margin:0; padding:0; height:100vh; overflow:hidden; display:b
 .save-state { margin-left:auto; align-self:center; padding:0 8px; font-size:12px; opacity:.75; white-space:nowrap; }
 .menubar > .save-state + .play-split { margin-left:0; }
 .asset-dialog { width:min(480px, 92vw); }
+.add-row { display:flex; gap:2px; }
+.add-row > .add-item { flex:1; min-width:0; }
+.swatches { display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin:2px 0 8px; font-size:12px; }
+.swatches button[aria-label] { width:22px; height:22px; min-height:0; padding:0; border:1px solid var(--line); }
+.stash { margin-top:8px; border-top:1px solid var(--line); padding-top:6px; }
+.stash .row { display:flex; justify-content:space-between; align-items:center; gap:4px; }
+.search-list button.undone { opacity:.5; }

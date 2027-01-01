@@ -145,5 +145,5 @@ export function createMultiSelect(ws: Blockly.WorkspaceSvg, stage: HTMLElement) 
   addEventListener("keyup", (e) => { if (e.code === "KeyB") bKey = false; }, { signal });
   addEventListener("blur", () => (bKey = false), { signal });
 
-  return { dispose() { clear(); abort.abort(); } };
+  return { selected: alive, dispose() { clear(); abort.abort(); } };
 }

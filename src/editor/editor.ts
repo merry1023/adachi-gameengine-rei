@@ -3,6 +3,8 @@ import { ancestors, canBeMaster, cleanMasters, generation, setMaster, withMaids 
 import { faceFields, textFields } from "./fields";
 import { showAssetCheck, showUsage, type AssetContext } from "./assets";
 import { applySettings } from "./pastesettings";
+import { showHistory } from "./history";
+import { loadLayouts, removeLayout, saveLayout, type Layout } from "./layouts";
 import { references, replaceAsset } from "../core/refs";
 import type { Project } from "../core/project";
 import { saveProject } from "../core/storage";
@@ -39,7 +41,7 @@ export function createEditor(project: Project) {
   const status = h("span", { role: "status" });
 
   const files = (project.files ??= []);
-  const snapshot = () => JSON.stringify([objects, level.scripts ?? [], project.globalScripts ?? [], level.ui ?? [], project.globalUi ?? []]);
+  const snapshot = () => JSON.stringify([objects, level.scripts ?? [], project.globalScripts ?? [], level.ui ?? [], project.globalUi ?? [], level.stash ?? []]);
   const record = () => {
     past.push(snapshot());
     if (past.length > 100) past.shift();
@@ -89,16 +91,129 @@ export function createEditor(project: Project) {
   const patch = (id: string, change: Partial<SceneObject>) =>
     commit(objects.map((o) => (o.id === id ? { ...o, ...change } : o)));
 
-  const travel = (from: string[], to: string[]) => {
-    const state = from.pop();
-    if (!state) return;
-    to.push(snapshot());
-    [objects, level.scripts, project.globalScripts, level.ui, project.globalUi] = JSON.parse(state);
+  const travel = (from: string[], to: string[], times = 1) => {
+    if (!from.length || times < 1) return;
+    for (let i = 0; i < times && from.length; i++) {
+      to.push(snapshot());
+      [objects, level.scripts, project.globalScripts, level.ui, project.globalUi, level.stash] = JSON.parse(from.pop()!);
+    }
     save();
     render();
   };
 
   const chosen = () => objects.filter((o) => selected.includes(o.id));
+  const history = () => showHistory(past, snapshot(), future, (steps) =>
+    (steps < 0 ? travel(past, future, -steps) : travel(future, past, steps)));
+
+  /** 一時退避: シーンから外して取っておく。maidも一緒に移す */
+  const stashed = () => (level.stash ?? []).filter(isSceneObject);
+  const stash = () => {
+    const ids = withMaids(objects, selected);
+    if (!ids.length) return;
+    // masterがシーンに残るものは、先に解雇して見た目の位置を保つ
+    let next = objects;
+    for (const o of objects) if (ids.includes(o.id) && o.master && !ids.includes(o.master)) next = setMaster(next, o.id).objects;
+    record();
+    level.stash = [...stashed(), ...next.filter((o) => ids.includes(o.id))];
+    objects = next.filter((o) => !ids.includes(o.id));
+    selected = [];
+    save();
+    render();
+  };
+  const unstash = (id: string) => {
+    const list = stashed();
+    const ids = withMaids(list, [id]);
+    const back = list.filter((o) => ids.includes(o.id)).map((o) => structuredClone(o));
+    record();
+    level.stash = list.filter((o) => !ids.includes(o.id));
+    const root = back.find((o) => o.id === id)!;
+    if (root.master && !objects.some((o) => o.id === root.master)) delete root.master;
+    for (const o of back) objects = [...objects, numbered(o)];
+    selected = ids;
+    save();
+    render();
+  };
+  const stashList = h("div", { className: "stash" });
+  let stashOpen = false;
+  const renderStash = () => {
+    const list = stashed();
+    stashList.hidden = !list.length;
+    const details = h("details", { open: stashOpen }, h("summary", {}, `一時退避(${list.length})`),
+      // 親ごと退避したmaidは、親と一緒に戻る
+      ...list.filter((o) => !list.some((x) => x.id === o.master)).map((o) => h("div", { className: "row" }, h("span", {}, o.name), button("戻す", () => unstash(o.id)))));
+    details.ontoggle = () => (stashOpen = details.open);
+    stashList.replaceChildren(details);
+  };
+
+  /** よく使う色。クリックで適用、右クリックで削除 */
+  const swatches = (current: string, apply: (color: string) => void) => {
+    const keep = button("＋色を保存", () => {
+      if (project.palette?.includes(current)) return;
+      project.palette = [...(project.palette ?? []), current].slice(-24);
+      save();
+      render();
+    });
+    return h("div", { className: "swatches" }, ...(project.palette ?? []).map((color) => {
+      const b = button("", () => apply(color));
+      b.title = `${color}(右クリックで削除)`;
+      b.ariaLabel = color;
+      b.style.background = color;
+      b.oncontextmenu = (e) => {
+        e.preventDefault();
+        project.palette = project.palette!.filter((c) => c !== color);
+        save();
+        render();
+      };
+      return b;
+    }), keep);
+  };
+
+  const toggleFavorite = () => {
+    const on = !chosen().every((o) => o.favorite);
+    commit(objects.map((o) => (selected.includes(o.id) ? { ...o, favorite: on || undefined } : o)));
+  };
+
+  /** 複数選択でまとめて変えられる項目(全部に共通するものだけ) */
+  const bulkFields = (many: SceneObject[]) => {
+    const each = (change: (o: SceneObject) => Partial<SceneObject>) =>
+      commit(objects.map((o) => (selected.includes(o.id) ? { ...o, ...change(o) } : o)));
+    const fields: Node[] = [];
+    if (many.every((o) => o.type !== "sound" && o.type !== "camera" && o.type !== "model")) {
+      const value = many[0].text?.color ?? many[0].color;
+      const paint = (color: string) => each((o) => (o.text ? { text: { ...o.text, color } }
+        : { color, ...(o.geometry?.c && { geometry: { v: o.geometry.v, f: o.geometry.f } }) }));
+      const input = h("input", { type: "color", value });
+      input.onchange = () => paint(input.value);
+      fields.push(h("label", {}, "色(まとめて)", input), swatches(value, paint));
+    }
+    if (many.every((o) => o.text)) {
+      const size = h("input", { type: "number", min: "1", max: "500", placeholder: String(many[0].text!.size) });
+      size.onchange = () => {
+        if (Number.isFinite(size.valueAsNumber)) each((o) => ({ text: { ...o.text!, size: Math.min(500, Math.max(1, size.valueAsNumber)) } }));
+      };
+      fields.push(h("label", {}, "フォントサイズ(まとめて)", size));
+    }
+    if (many.every((o) => o.type === "sound")) {
+      for (const [key, label] of [["muted", "ミュート"], ["falloff", "距離減衰"]] as const) {
+        const box = h("input", { type: "checkbox", checked: many.every((o) => o[key]) });
+        box.onchange = () => each(() => ({ [key]: box.checked }));
+        fields.push(h("label", { className: "check" }, box, label));
+      }
+    }
+    return fields;
+  };
+
+  const layoutNow = (): Layout => ({ swap: element.classList.contains("swap"), sizes: splitters.get(),
+    hidden: { nav: !!nav.hidden, aside: !!inspector.hidden, content: !!content.element.hidden } });
+  const applyLayout = (l: Layout) => {
+    dockAll();
+    element.classList.toggle("swap", l.swap);
+    for (const [key, panel] of [["nav", nav], ["aside", inspector], ["content", content.element]] as const) {
+      panel.hidden = !!l.hidden[key];
+      element.classList.toggle(`no-${key}`, panel.hidden);
+    }
+    splitters.set(l.sizes);
+  };
 
   /** 編集画面だけの非表示。保存せず、ゲームにも影響しない */
   const concealed = new Set<string>();
@@ -315,6 +430,7 @@ export function createEditor(project: Project) {
     items.push([hidden ? "表示する" : "一時的に非表示", () => conceal(list.map((o) => o.id), !hidden)]);
     if (list.length === 1) items.push(["設定をコピー", copySettings]);
     items.push(["設定を貼り付け", copied ? pasteSettings : undefined]);
+    items.push([list.every((o) => o.favorite) ? "お気に入りを解除" : "お気に入りに登録", toggleFavorite], ["一時退避する", stash]);
     items.push(["複製", duplicate], ["削除", remove]);
     popup.open(x, y, items);
   };
@@ -361,14 +477,14 @@ export function createEditor(project: Project) {
   };
   let starting = false;
   let stopPlay: (() => void) | undefined;
-  const startPlay = async (fromStart = false, showLog = false, fullscreen = false) => {
+  const startPlay = async (fromStart = false, showLog = false, fullscreen = false, size = project.screen) => {
     if (starting) return;
     stopPlay?.();
-    const win = openPlayWindow(project.screen);
+    const win = openPlayWindow(size);
     if (!win) {
       const note = h("p", {}, "ブラウザのアドレスバーで、このサイトのポップアップを「常に許可」にしてください。");
       // ボタンを押した直後なら、ウィンドウを開ける
-      if (await dialog("許可を頼むこのとおりだorz", "許可して再生", note)) void startPlay(fromStart, showLog, fullscreen);
+      if (await dialog("許可を頼むこのとおりだorz", "許可して再生", note)) void startPlay(fromStart, showLog, fullscreen, size);
       return;
     }
     starting = true;
@@ -533,7 +649,7 @@ export function createEditor(project: Project) {
       const join = button("1つに結合", merge);
       join.disabled = !mergeable();
       return inspector.replaceChildren(h("h3", {}, `${many.length}個を選択中`),
-        h("div", { className: "row" }, button("グループ化", () => setGroup(crypto.randomUUID())), join), craftwork(many), concealBox(many),
+        h("div", { className: "row" }, button("グループ化", () => setGroup(crypto.randomUUID())), join), craftwork(many), concealBox(many), ...bulkFields(many),
         h("div", { className: "row" }, ...(copied ? [button("設定を貼り付け", pasteSettings)] : [])), actions);
     }
     const o = many[0];
@@ -574,8 +690,8 @@ export function createEditor(project: Project) {
       ...(o.camera ? [vector("position", "位置"), vector("rotation", "回転(度)"), ...lensFields(o.camera)]
         : o.type === "sound" ? [vector("position", "位置"), h("label", { className: "check" }, muted, "ミュート"),
         h("label", { className: "check" }, h("input", { type: "checkbox", checked: !!o.falloff, onchange: toggleFalloff }), "距離減衰")]
-        : o.type === "text" ? [...textFields(o, (change) => patch(o.id, change), render), vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率")]
-        : [vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率"), h("label", {}, "色", color),
+        : o.type === "text" ? [...textFields(o, (change) => patch(o.id, change), render, (apply) => swatches(o.text!.color, apply)), vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率")]
+        : [vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率"), h("label", {}, "色", color), swatches(o.color, (c) => patch(o.id, { color: c, ...(o.geometry?.c && { geometry: { v: o.geometry.v, f: o.geometry.f } }) })),
           ...(isShape(o.type) ? [faceFields(o, files, (change) => patch(o.id, change))] : [])]),
       attachBox("スクリプト", o.scripts ?? [], files, (scripts) => patch(o.id, { scripts })),
       memoField("制作メモ", o.memo, (memo) => patch(o.id, { memo })),
@@ -586,7 +702,7 @@ export function createEditor(project: Project) {
   function renderList() {
     const item = (o: SceneObject): HTMLLIElement => {
       const gen = generation(objects, o.id);
-      const b = button(`${concealed.has(o.id) ? "🚫 " : ""}${gen > 1 ? `gen${gen} ` : ""}${o.name}`, () => {});
+      const b = button(`${o.favorite ? "★ " : ""}${concealed.has(o.id) ? "🚫 " : ""}${gen > 1 ? `gen${gen} ` : ""}${o.name}`, () => {});
       b.onclick = (e) => pick([o.id], e.shiftKey, true);
       b.oncontextmenu = (e) => { e.preventDefault(); context(o.id, e.clientX, e.clientY); };
       b.ariaPressed = String(selected.includes(o.id));
@@ -628,6 +744,7 @@ export function createEditor(project: Project) {
     viewport.sync(objects, selected, files, concealed);
     sounds.sync(objects, files);
     renderList();
+    renderStash();
     applyOverlay();
     renderToolbar();
     renderInspector();
@@ -660,7 +777,7 @@ export function createEditor(project: Project) {
     renderTabs();
     const ui = panels();
     nav.dataset.title = ui ? "レイヤー" : "オブジェクト一覧";
-    nav.replaceChildren(...(ui ? [ui.list] : [levelBar, adder, list]));
+    nav.replaceChildren(...(ui ? [ui.list] : [levelBar, adder, list, stashList]));
     renderInspector();
     if (id) open.get(id)!.focus();
   };
@@ -771,6 +888,7 @@ export function createEditor(project: Project) {
   const content = createContent({
     files: () => files, usage,
     inspect: (f) => { level.objects = objects; showUsage(f, assets); },
+    favorite: (f) => { f.favorite = f.favorite ? undefined : true; save(); render(); },
     save: () => { save(); renderTabs(); render(); },
     place: (f: ProjectFile) => void place(f.id),
     removed: () => {
@@ -826,10 +944,10 @@ export function createEditor(project: Project) {
     ...(selected.length && copied ? [["設定を貼り付け", pasteSettings]] as [string, () => void][] : []),
   ];
   const search = (): void => openSearch([
-    ...files.filter((f) => f.kind !== "folder").map((f) => ({ label: f.name, kind: "ファイル", run: () => openFile(f) })),
-    ...objects.map((o) => ({ label: o.name, kind: `オブジェクト・${TYPE_NAMES[o.type]}`, run: () => { show(); select([o.id]); } })),
+    ...files.filter((f) => f.kind !== "folder").map((f) => ({ label: f.name, kind: f.favorite ? "★ファイル" : "ファイル", run: () => openFile(f) })),
+    ...objects.map((o) => ({ label: o.name, kind: `${o.favorite ? "★" : ""}オブジェクト・${TYPE_NAMES[o.type]}`, run: () => { show(); select([o.id]); } })),
     ...commands().map(([label, run]) => ({ label, kind: "コマンド", run })),
-  ]);
+  ].sort((a, b) => Number(b.kind.startsWith("★")) - Number(a.kind.startsWith("★"))));
   // 入力中やコードエディタ内でも開けるように、先に受け取る
   listenAll("keydown", (e) => {
     if (!(e.ctrlKey || e.metaKey) || e.code !== "KeyP") return;
@@ -853,7 +971,7 @@ export function createEditor(project: Project) {
     e.preventDefault();
   }, { signal: abort.signal });
 
-  const nav = h("nav", {}, levelBar, adder, list);
+  const nav = h("nav", {}, levelBar, adder, list, stashList);
   const shown = (label: string, el: HTMLElement, key: PanelKey): [string, (() => void)?] =>
     [`${el.hidden ? "　" : "✓"} ${label}`, detached.has(key) ? undefined : () => { el.hidden = !el.hidden; element.classList.toggle(`no-${key}`, el.hidden); }];
   // パネルを別ウィンドウに分ける
@@ -925,7 +1043,7 @@ export function createEditor(project: Project) {
   };
   const menus: Parameters<typeof createMenubar>[0] = [
     ["ファイル", () => [["ホームへ戻る", () => { location.hash = ""; }]]],
-    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索・コマンド(Ctrl+P)", search], ["アセットの確認(未使用・参照切れ)", inspectAssets], ["非表示をすべて解除", concealed.size ? revealAll : undefined], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["キング・クリムゾン", () => travel(past, future)], ["MANDAM", () => travel(future, past)],
+    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索・コマンド(Ctrl+P)", search], ["アセットの確認(未使用・参照切れ)", inspectAssets], ["操作履歴", history], ["非表示をすべて解除", concealed.size ? revealAll : undefined], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["キング・クリムゾン", () => travel(past, future)], ["MANDAM", () => travel(future, past)],
       ["複製", selected.length && !viewport.editing ? duplicate : undefined], ["削除", selected.length && !viewport.editing ? remove : undefined]]],
     ["常識改変", () => [["常識改変を開く", async () => { if (await updateProjectSettings(project)) { document.querySelector("h1")!.textContent = project.name; backup(); } }]]],
     ["UI", () => [["新しいUIファイル", () => { content.element.hidden = false; element.classList.remove("no-content"); content.createUi(); }]]],
@@ -933,6 +1051,9 @@ export function createEditor(project: Project) {
       shown("コンテンツ", content.element, "content"),
       ...(Object.keys(PANELS) as PanelKey[]).map(windowItem),
       ["左右を入れ替える", () => element.classList.toggle("swap")],
+      ["レイアウトを保存", () => void saveLayout(layoutNow())],
+      ...Object.entries(loadLayouts()).map(([name, layout]): [string, () => void] => [`「${name}」に切り替え`, () => applyLayout(layout)]),
+      ["保存したレイアウトを削除", Object.keys(loadLayouts()).length ? () => void removeLayout() : undefined],
       ["初期状態に戻す", () => { dockAll(); nav.hidden = inspector.hidden = content.element.hidden = false; element.className = "editor"; splitters.reset(); }]]],
     ["環境設定", () => [["表示設定", () => void displaySettings()], ["コード表示", () => void codeStyleSettings()], ["キー設定", viewport.openKeySettings], ["操作一覧", () => void help()],
       [`${getSource() === "browser" ? "✓" : "　"} ブラウザから読み込む`, () => setSource("browser")],
@@ -947,6 +1068,8 @@ export function createEditor(project: Project) {
     ["開始レベルから再生(本番と同じ)", () => void startPlay(true)],
     ["ログを開いて再生", () => void startPlay(false, true)],
     ["全画面で再生", () => void startPlay(false, false, true)],
+    ...([["スマホ縦", 390, 844], ["スマホ横", 844, 390], ["タブレット", 1024, 768]] as const).map(([name, width, height]): [string, () => void] =>
+      [`${name}の大きさで再生(${width}×${height})`, () => void startPlay(false, false, false, { width, height })]),
   ];
   const playMenu = button("▾", () => {
     const r = playMenu.getBoundingClientRect();

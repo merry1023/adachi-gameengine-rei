@@ -59,6 +59,7 @@
 | 文字の内容・フォントサイズ | `obj.text` / `obj.fontSize` | テキスト |
 | 背景色・背景の表示・太字 | `obj.background` / `obj.showBackground` / `obj.bold` | テキスト |
 | 文字揃え・フォント | `obj.align` / `obj.font` | テキスト |
+| ブロックの無効化 | 幻想殺し(無効化) / 有効化 | bpの右クリック |
 | 面の画像・動画 | `game.media.show(obj, 名前, 面)` など | 基本図形 |
 | 音量(0〜100) | `game.audio.volume(種類, 値)` | |
 

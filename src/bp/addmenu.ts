@@ -11,6 +11,13 @@ export function createAddMenu(root: () => Entry[], choose: (entry: Entry, x: num
   let at = { x: 0, y: 0 };
 
   const close = () => (element.hidden = true);
+  const STORE = "egm-bp-favorites";
+  const favorites = (): string[] => {
+    try { return JSON.parse(localStorage.getItem(STORE) ?? "[]"); }
+    catch { return []; }
+  };
+  /** 同じ名前の項目があるので、分類も含めて区別する */
+  const keyOf = (entry: Entry, path: string) => `${path}/${entry.label}`;
   const row = (entry: Entry, path = "") => {
     const b = button("", () => {
       if ("children" in entry) {
@@ -24,17 +31,36 @@ export function createAddMenu(root: () => Entry[], choose: (entry: Entry, x: num
       }
     });
     b.append(h("span", {}, entry.label), h("small", {}, "children" in entry ? "▸" : path));
-    return b;
+    b.className = "add-item";
+    if ("children" in entry) return b;
+    const key = keyOf(entry, path);
+    const on = favorites().includes(key);
+    const star = button(on ? "★" : "☆", () => {
+      const next = on ? favorites().filter((k) => k !== key) : [...favorites(), key];
+      try { localStorage.setItem(STORE, JSON.stringify(next)); } catch { /* 保存できなければ何もしない */ }
+      render();
+      search.focus();
+    });
+    star.title = on ? "お気に入りから外す" : "お気に入りに登録";
+    return h("div", { className: "add-row" }, b, star);
   };
   /** 検索用に、全部の階層をたどる */
   const flatten = (entries: Entry[], path: string[]): [Entry, string][] => entries.flatMap((e) =>
     "children" in e ? flatten(e.children(), [...path, e.label]) : [[e, path.join(" / ")] as [Entry, string]]);
 
+  /** 一番上の階層には、登録した項目をまとめた分類を足す */
+  const withFavorites = (): Entry[] => {
+    const saved = favorites();
+    const found = flatten(root(), []).filter(([e, path]) => saved.includes(keyOf(e, path)));
+    return found.length ? [{ label: "★ お気に入り", children: () => found.map(([e]) => e) }, ...root()] : root();
+  };
+
   function render() {
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
     const rows = words.length
       ? flatten(root(), []).filter(([e, path]) => words.every((w) => `${path} ${e.label}`.toLowerCase().includes(w))).map(([e, path]) => row(e, path))
-      : (trail.at(-1)?.children() ?? root()).map((e) => row(e));
+      : trail[0]?.label === "★ お気に入り" ? flatten(root(), []).filter(([e, path]) => favorites().includes(keyOf(e, path))).map(([e, path]) => row(e, path))
+      : (trail.at(-1)?.children() ?? withFavorites()).map((e) => row(e, trail.map((t) => t.label).join(" / ")));
     list.replaceChildren(...(rows.length ? rows : [h("p", { className: "note" }, "見つかりません")]));
     crumbs.replaceChildren(...[undefined, ...trail].map((t, i) => button(t?.label ?? "すべて", () => {
       trail = trail.slice(0, i);
@@ -47,7 +73,7 @@ export function createAddMenu(root: () => Entry[], choose: (entry: Entry, x: num
   search.oninput = render;
   element.onkeydown = (e) => {
     e.stopPropagation();
-    const items = [...list.querySelectorAll("button")];
+    const items = [...list.querySelectorAll<HTMLButtonElement>(".add-item")];
     const i = items.indexOf(document.activeElement as HTMLButtonElement);
     if (e.key === "Escape") close();
     else if (e.key === "Enter" && e.target === search) items[0]?.click();
