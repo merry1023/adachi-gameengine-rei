@@ -1,5 +1,6 @@
 // オブジェクト一覧(樹形図の設計者)。検索・表示の切り替え・折りたたみ・種類の表示
 import { generation } from "../core/hierarchy";
+import type { Folder } from "../core/project";
 import type { SceneObject } from "../core/scene";
 import { button, h } from "./dom";
 
@@ -14,9 +15,15 @@ interface Options {
   menu(id: string, x: number, y: number): void;
   groupMenu(ids: string[], x: number, y: number): void;
   assign(ids: string[], master: string): void;
+  folders(): Folder[];
+  addFolder(parent?: string): void;
+  folderMenu(id: string, x: number, y: number): void;
+  toFolder(ids: string[], folder?: string): void;
+  moveFolder(id: string, parent?: string): void;
 }
 
 const DRAG = "application/x-egm-object";
+const FOLDER_DRAG = "application/x-egm-folder";
 
 export function createOutliner(o: Options) {
   const collapsed = new Set<string>();
@@ -24,6 +31,19 @@ export function createOutliner(o: Options) {
   const list = h("ul", { className: "outliner" });
   const count = h("p", { className: "note" });
   search.oninput = () => render();
+  const accepts = (e: DragEvent) => !!e.dataTransfer?.types.some((t) => t === DRAG || t === FOLDER_DRAG);
+  /** フォルダ(省略すると一番上の階層)へのドロップ */
+  const drop = (folder?: string) => (e: DragEvent) => {
+    if (!accepts(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const moved = e.dataTransfer!.getData(FOLDER_DRAG), id = e.dataTransfer!.getData(DRAG);
+    if (moved) return o.moveFolder(moved, folder);
+    const selected = o.selected();
+    if (id) o.toFolder(selected.includes(id) ? selected : [id], folder);
+  };
+  list.ondragover = (e) => { if (accepts(e)) e.preventDefault(); };
+  list.ondrop = drop();
 
   const row = (key: string, ids: string[], label: string, kind: string, children: HTMLLIElement[]) => {
     const hidden = ids.every((id) => o.concealed.has(id));
@@ -59,6 +79,7 @@ export function createOutliner(o: Options) {
         const id = e.dataTransfer?.getData(DRAG);
         if (!id || id === x.id) return;
         e.preventDefault();
+        e.stopPropagation();
         // 選択中のものをドラッグした場合は、選択全体を移す
         const selected = o.selected();
         o.assign(selected.includes(id) && !selected.includes(x.id) ? selected : [id], x.id);
@@ -83,9 +104,27 @@ export function createOutliner(o: Options) {
       });
       return [...grouped, ...siblings.filter((x) => !groups.has(x.group!) && matches(x)).map(item)];
     }
-    list.replaceChildren(...nodes(objects.filter((x) => !x.master)));
+    const folders = o.folders();
+    const known = new Set(folders.map((f) => f.id));
+    const roots = objects.filter((x) => !x.master);
+    const within = (f: Folder): SceneObject[] => [...roots.filter((x) => x.folder === f.id), ...folders.filter((c) => c.parent === f.id).flatMap(within)];
+    const folderNodes = (parent?: string): HTMLLIElement[] => folders.filter((f) => (known.has(f.parent!) ? f.parent : undefined) === parent).flatMap((f) => {
+      const children = [...folderNodes(f.id), ...nodes(roots.filter((x) => x.folder === f.id))];
+      if (word && !children.length && !f.name.toLowerCase().includes(word)) return [];
+      const ids = within(f).map((x) => x.id);
+      const { name, item: li } = row(f.id, ids.length ? ids : [f.id], `📁 ${f.name}`, "フォルダ", children);
+      name.onclick = (e) => o.pick(ids, e.shiftKey);
+      name.ariaPressed = "false";
+      name.oncontextmenu = (e) => { e.preventDefault(); o.folderMenu(f.id, e.clientX, e.clientY); };
+      name.draggable = true;
+      name.ondragstart = (e) => e.dataTransfer!.setData(FOLDER_DRAG, f.id);
+      name.ondragover = (e) => { if (accepts(e)) e.preventDefault(); };
+      name.ondrop = drop(f.id);
+      return [li];
+    });
+    list.replaceChildren(...folderNodes(), ...nodes(roots.filter((x) => !known.has(x.folder!))));
     count.textContent = `${objects.length}個のオブジェクト(${o.selected().length}個を選択中)`;
   }
 
-  return { element: h("div", { className: "outliner-pane" }, search, list, count), render };
+  return { element: h("div", { className: "outliner-pane" }, h("div", { className: "outliner-head" }, search, button("📁＋", () => o.addFolder(), "add-folder")), list, count), render };
 }

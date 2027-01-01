@@ -227,12 +227,18 @@ function playerView(file: ProjectFile, media: "audio" | "video") {
   const jump = () => { if (Number.isFinite(position.valueAsNumber)) move(position.valueAsNumber); };
   position.onkeydown = (e) => { if (e.key === "Enter") jump(); };
   const details = h("div", { className: "details" });
+  // 動画は、画面をクリック(またはSpace・Enter)で再生と一時停止
+  if (media === "video") {
+    player.tabIndex = 0;
+    player.title = "クリックで再生・一時停止";
+    player.onclick = () => toggle.click();
+    player.onkeydown = (e) => { if (e.code === "Space" || e.code === "Enter") { e.preventDefault(); toggle.click(); } };
+  }
   const element = h("div", { className: "preview" }, h("div", { className: "player" },
     ...(media === "audio" ? [h("p", {}, `🎵 ${file.name}`)] : []), player,
-    h("div", { className: "seek" }, seek, time), h("div", { className: "row" }, toggle, restart),
-    h("div", { className: "row" }, button("⏪ 戻す", () => move(player.currentTime - amount())), step, "秒",
-      button("進める ⏩", () => move(player.currentTime + amount()))),
-    h("div", { className: "row" }, position, "秒の位置へ", button("移動", jump)), info, details));
+    h("div", { className: "seek" }, seek, time, h("span", { className: "jump" }, position, "秒の位置へ", button("移動", jump))),
+    h("div", { className: "row controls" }, ...(media === "audio" ? [toggle] : []), restart, button("⏪ 戻す", () => move(player.currentTime - amount())), step, "秒",
+      button("進める ⏩", () => move(player.currentTime + amount()))), info, details));
 
   if (media === "audio") {
     details.textContent = "曲の情報を読み込み中…";
@@ -268,7 +274,7 @@ function playerView(file: ProjectFile, media: "audio" | "video") {
 
   return {
     element,
-    focus: () => toggle.focus(),
+    focus: () => (media === "video" ? player : toggle).focus(),
     hide: () => player.pause(),
     destroy() {
       closed = true;

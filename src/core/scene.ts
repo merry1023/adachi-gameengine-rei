@@ -48,6 +48,7 @@ export interface SceneObject {
   muted?: boolean;
   falloff?: boolean; // 音の距離減衰
   group?: string;
+  folder?: string; // 樹形図のフォルダ
   master?: string; // 親オブジェクトのID
   favorite?: boolean;
   locked?: boolean; // クラフトワーク(固定)

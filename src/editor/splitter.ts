@@ -48,3 +48,35 @@ export function createSplitters(editor: HTMLElement, elements: Record<Panel, HTM
   }
   return { reset() { sizes = {}; apply(); save(); } };
 }
+
+/** 上下の境目。lowerの高さを変えて、このブラウザに保存する */
+export function createRowSplitter(lower: HTMLElement) {
+  const KEY = "egm-manager-height";
+  const set = (size?: number) => {
+    lower.style.height = size ? `${size}px` : "";
+    try {
+      if (size) localStorage.setItem(KEY, String(size));
+      else localStorage.removeItem(KEY);
+    } catch { /* 今の画面では有効 */ }
+  };
+  try {
+    const saved = Number(localStorage.getItem(KEY));
+    if (saved > 0) lower.style.height = `${saved}px`;
+  } catch { /* 初期の高さを使う */ }
+  const bar = h("div", { className: "row-splitter", title: "ドラッグで高さを変更(ダブルクリックで元に戻す)" });
+  let from: { y: number; size: number } | undefined;
+  bar.onpointerdown = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    bar.setPointerCapture(e.pointerId);
+    from = { y: e.clientY, size: lower.offsetHeight };
+  };
+  bar.onpointermove = (e) => {
+    if (!from) return;
+    const max = (lower.parentElement?.clientHeight ?? 600) - 160; // 一覧の分を残す
+    set(Math.round(Math.max(80, Math.min(max, from.size + from.y - e.clientY))));
+  };
+  bar.onlostpointercapture = () => { from = undefined; };
+  bar.ondblclick = () => set();
+  return bar;
+}

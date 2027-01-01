@@ -21,7 +21,7 @@ import { restoreDialog } from "./restore";
 import { openSearch } from "./search";
 import { createContent, loadTileView, type TileView } from "./content";
 import { createPreview } from "./preview";
-import { createSplitters } from "./splitter";
+import { createSplitters, createRowSplitter } from "./splitter";
 import { createTextView } from "./textview";
 import { createStructView } from "./structview";
 import { activeDocument, allDocuments, closeWindow, listenAll, openWindow } from "./windows";
@@ -45,7 +45,7 @@ export function createEditor(project: Project) {
   const status = h("span", { role: "status" });
 
   const files = (project.files ??= []);
-  const snapshot = () => JSON.stringify([objects, level.scripts ?? [], project.globalScripts ?? [], level.ui ?? [], project.globalUi ?? [], project.stash ?? []]);
+  const snapshot = () => JSON.stringify([objects, level.scripts ?? [], project.globalScripts ?? [], level.ui ?? [], project.globalUi ?? [], project.stash ?? [], level.folders ?? []]);
   const record = () => {
     past.push(snapshot());
     if (past.length > 100) past.shift();
@@ -100,7 +100,7 @@ export function createEditor(project: Project) {
     if (!state) return;
     timeFx(from === past ? "undo" : "redo");
     to.push(snapshot());
-    [objects, level.scripts, project.globalScripts, level.ui, project.globalUi, project.stash] = JSON.parse(state);
+    [objects, level.scripts, project.globalScripts, level.ui, project.globalUi, project.stash, level.folders] = JSON.parse(state);
     save();
     render();
   };
@@ -730,7 +730,50 @@ export function createEditor(project: Project) {
     menu: (id, x, y) => context(id, x, y),
     groupMenu: (ids, x, y) => { select(ids); objectMenu(x, y); },
     assign: (ids, master) => assign(ids, master),
+    folders: () => level.folders ?? [],
+    addFolder: (parent) => void addFolder(parent),
+    folderMenu: (id, x, y) => popup.open(x, y, [
+      ["サブフォルダを作成", () => void addFolder(id)],
+      ["名前を変更", () => void renameFolder(id)],
+      ["削除(中身は残す)", () => removeFolder(id)],
+    ]),
+    toFolder: (ids, folder) => {
+      // maidはmasterと一緒に表示するので、フォルダに入れるのは解雇してから
+      if (ids.some((id) => objects.find((o) => o.id === id)?.master)) assign(ids.filter((id) => objects.find((o) => o.id === id)?.master));
+      commit(objects.map((o) => (ids.includes(o.id) ? { ...o, folder } : o)));
+    },
+    moveFolder: (id, parent) => {
+      for (let p = parent; p; p = level.folders?.find((f) => f.id === p)?.parent) if (p === id) return;
+      changeFolders((level.folders ?? []).map((f) => (f.id === id ? { ...f, parent } : f)));
+    },
   });
+  function changeFolders(next: NonNullable<typeof level.folders>) {
+    record();
+    level.folders = next;
+    save();
+    render();
+  }
+  async function folderName(title: string, value: string) {
+    const input = h("input", { required: true, maxLength: 40, value });
+    return (await dialog(title, "決定", h("label", {}, "フォルダ名", input))) ? input.value.trim() : "";
+  }
+  async function addFolder(parent?: string) {
+    const name = await folderName("フォルダを作成", "新しいフォルダ");
+    if (name) changeFolders([...(level.folders ?? []), { id: crypto.randomUUID(), name, parent }]);
+  }
+  async function renameFolder(id: string) {
+    const name = await folderName("フォルダ名を変更", level.folders?.find((f) => f.id === id)?.name ?? "");
+    if (name) changeFolders((level.folders ?? []).map((f) => (f.id === id ? { ...f, name } : f)));
+  }
+  /** 中のオブジェクトとフォルダは、1つ上の階層に移す */
+  function removeFolder(id: string) {
+    const parent = level.folders?.find((f) => f.id === id)?.parent;
+    record();
+    level.folders = (level.folders ?? []).filter((f) => f.id !== id).map((f) => (f.parent === id ? { ...f, parent } : f));
+    objects = objects.map((o) => (o.folder === id ? { ...o, folder: parent } : o));
+    save();
+    render();
+  }
   const navTitle = h("div", { className: "nav-title" }, ...ruby("樹形図の設計者(ツリーダイアグラム)"));
 
   function render() {
@@ -773,7 +816,7 @@ export function createEditor(project: Project) {
     const ui = panels();
     nav.dataset.title = ui ? "レイヤー" : "";
     nav.classList.toggle("tree", !ui);
-    nav.replaceChildren(...(ui ? [ui.list] : [navTitle, adder, outliner.element, manager.element]));
+    nav.replaceChildren(...(ui ? [ui.list] : [navTitle, adder, outliner.element, navSplit, manager.element]));
     renderInspector();
     if (id) open.get(id)!.focus();
   };
@@ -966,7 +1009,8 @@ export function createEditor(project: Project) {
     e.preventDefault();
   }, { signal: abort.signal });
 
-  const nav = h("nav", { className: "tree" }, navTitle, adder, outliner.element, manager.element);
+  const navSplit = createRowSplitter(manager.element);
+  const nav = h("nav", { className: "tree" }, navTitle, adder, outliner.element, navSplit, manager.element);
   const shown = (label: string, el: HTMLElement, key: PanelKey): [string, (() => void)?] =>
     [`${el.hidden ? "　" : "✓"} ${label}`, detached.has(key) ? undefined : () => { el.hidden = !el.hidden; element.classList.toggle(`no-${key}`, el.hidden); }];
   // パネルを別ウィンドウに分ける

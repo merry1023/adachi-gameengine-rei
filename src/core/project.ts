@@ -4,8 +4,10 @@ import { createObject } from "./scene";
 
 import type { ProjectFile } from "./files";
 
+export interface Folder { id: string; name: string; parent?: string }
 export interface Level {
   variables?: Variable[]; // ローカル変数(このレベル)
+  folders?: Folder[]; // 樹形図の整理用フォルダ(ゲームには影響しない)
   id: string; name: string; objects: unknown[]; scripts?: string[]; ui?: string[]; memo?: string }
 
 /** 打ち止め(ラストオーダー)の選択肢と初期値 */
