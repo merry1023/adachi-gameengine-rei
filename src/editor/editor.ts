@@ -19,7 +19,7 @@ import { createPreview } from "./preview";
 import { createSplitters } from "./splitter";
 import { createTextView } from "./textview";
 import { createStructView } from "./structview";
-import { allDocuments, closeWindow, listenAll, openWindow } from "./windows";
+import { activeDocument, allDocuments, closeWindow, listenAll, openWindow } from "./windows";
 import { structName } from "../core/struct";
 import { uiName } from "../core/ui";
 import { createUiView } from "./uiview";
@@ -280,6 +280,40 @@ export function createEditor(project: Project) {
       b.oncontextmenu = (e) => { e.preventDefault(); set(project.palette!.filter((x) => x !== c)); };
       return b;
     }), button("＋色を登録", () => set([...new Set([...(project.palette ?? []), color.value])])));
+  };
+
+  /** 2つの状態の違いを、短い言葉にする */
+  const describe = (before: string, after: string) => {
+    const a = JSON.parse(before), b = JSON.parse(after);
+    const old = new Map<string, SceneObject>(a[0].map((o: SceneObject) => [o.id, o]));
+    const next = new Map<string, SceneObject>(b[0].map((o: SceneObject) => [o.id, o]));
+    const names = (list: SceneObject[]) => (list.length > 2 ? `${list[0].name} ほか${list.length - 1}件` : list.map((o) => o.name).join("、"));
+    const added = [...next.values()].filter((o) => !old.has(o.id)), removed = [...old.values()].filter((o) => !next.has(o.id));
+    const changed = [...next.values()].filter((o) => old.has(o.id) && JSON.stringify(o) !== JSON.stringify(old.get(o.id)));
+    if (added.length) return `追加: ${names(added)}`;
+    if (removed.length) return `削除: ${names(removed)}`;
+    if (changed.length) return `変更: ${names(changed)}`;
+    return JSON.stringify([a[1], a[2]]) !== JSON.stringify([b[1], b[2]]) ? "スクリプトの付け替え" : "UIの変更";
+  };
+
+  /** 操作履歴。選んだ時点まで、戻る・進む */
+  const history = () => {
+    const states = [...past, snapshot(), ...[...future].reverse()], now = past.length;
+    const d = h("dialog", { className: "asset-dialog" });
+    const close = () => { d.close(); d.remove(); };
+    const rows = states.map((state, i) => {
+      const b = button(i ? describe(states[i - 1], state) : "(最初の状態)", () => {
+        close();
+        for (let n = now; n > i; n--) travel(past, future);
+        for (let n = now; n < i; n++) travel(future, past);
+      });
+      b.ariaPressed = String(i === now);
+      return b;
+    });
+    d.append(h("h2", {}, "操作履歴"), h("div", { className: "search-list" }, ...rows.reverse()), h("div", { className: "row" }, button("閉じる", close)));
+    d.onclose = () => d.remove();
+    activeDocument().body.append(d);
+    d.showModal();
   };
 
   const toggleMute = () => {
@@ -951,7 +985,7 @@ export function createEditor(project: Project) {
   };
   const menus: Parameters<typeof createMenubar>[0] = [
     ["ファイル", () => [["ホームへ戻る", () => { location.hash = ""; }]]],
-    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索・コマンド(Ctrl+P)", search], ["アセットの確認(未使用・参照切れ)", inspectAssets], ["お気に入り", favorites], ["非表示をすべて解除", concealed.size ? revealAll : undefined], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["キング・クリムゾン", () => travel(past, future)], ["MANDAM", () => travel(future, past)],
+    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索・コマンド(Ctrl+P)", search], ["アセットの確認(未使用・参照切れ)", inspectAssets], ["お気に入り", favorites], ["非表示をすべて解除", concealed.size ? revealAll : undefined], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["キング・クリムゾン", () => travel(past, future)], ["MANDAM", () => travel(future, past)], ["操作履歴", history],
       ["複製", selected.length && !viewport.editing ? duplicate : undefined], ["削除", selected.length && !viewport.editing ? remove : undefined]]],
     ["常識改変", () => [["常識改変を開く", async () => { if (await updateProjectSettings(project)) { document.querySelector("h1")!.textContent = project.name; backup(); } }]]],
     ["UI", () => [["新しいUIファイル", () => { content.element.hidden = false; element.classList.remove("no-content"); content.createUi(); }]]],
