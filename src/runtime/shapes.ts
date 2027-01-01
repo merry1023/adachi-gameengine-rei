@@ -114,6 +114,23 @@ export function applyObject(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile
   applyAppearance(mesh, o, files, editor);
 }
 
+// 同じ画像を何個置いても、読み込みとGPUへの転送は1回にする
+const imageSources = new Map<string, { source: THREE.Source<HTMLImageElement>; ready: Promise<unknown> }>();
+function sharedImage(data: string) {
+  let entry = imageSources.get(data);
+  if (!entry) {
+    const image = new Image();
+    image.src = data;
+    entry = { source: new THREE.Source(image), ready: image.decode() };
+    imageSources.set(data, entry);
+  }
+  const map = new THREE.Texture();
+  map.source = entry.source;
+  map.colorSpace = THREE.SRGBColorSpace;
+  entry.ready.then(() => { map.needsUpdate = true; }, () => {});
+  return map;
+}
+
 /** 位置・回転・拡大率は変えずに、見た目だけを反映する(スクリプトからの変更にも使う) */
 export function applyAppearance(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile[], editor = false) {
   const image = o.type === "image" ? files.find((f) => f.id === o.asset)?.data : undefined;
@@ -160,8 +177,9 @@ export function applyAppearance(mesh: THREE.Mesh, o: SceneObject, files: Project
         });
     } else if (o.type === "image") {
       // 素材が削除されていたら紫の板にする
-      const map = image ? new THREE.TextureLoader().load(image) : null;
-      if (map) map.colorSpace = THREE.SRGBColorSpace;
+      // エディタは素材の差し替えが多いので、ためこまないようにその都度読み込む
+      const map = !image ? null : editor ? new THREE.TextureLoader().load(image) : sharedImage(image);
+      if (map && editor) map.colorSpace = THREE.SRGBColorSpace;
       mesh.material = new THREE.MeshBasicMaterial({ map, transparent: true, alphaTest: 0.01, side: THREE.DoubleSide });
     } else if (o.type === "text") {
       mesh.material = new THREE.MeshBasicMaterial({ map: label!.texture, transparent: true, alphaTest: 0.01, side: THREE.DoubleSide });
@@ -209,6 +227,13 @@ export function createSounds() {
   const context = new AudioContext();
   const master = context.createGain();
   master.connect(context.destination);
+  // 同じ音は1回だけ展開して使い回す
+  const buffers = new Map<string, Promise<AudioBuffer>>();
+  const decode = (data: string) => {
+    let buffer = buffers.get(data);
+    if (!buffer) buffers.set(data, buffer = fetch(data).then((r) => r.arrayBuffer()).then((b) => context.decodeAudioData(b)));
+    return buffer;
+  };
   const source = new THREE.Vector3(), forward = new THREE.Vector3(), up = new THREE.Vector3();
   let paused = false;
   const resume = () => { if (!paused && context.state === "suspended") context.resume().catch(() => {}); };
@@ -224,7 +249,7 @@ export function createSounds() {
     if (panner) node.connect(panner).connect(master);
     else node.connect(master);
     let stopped = false;
-    fetch(data).then((r) => r.arrayBuffer()).then((b) => context.decodeAudioData(b)).then((buffer) => {
+    decode(data).then((buffer) => {
       if (stopped) return;
       node.buffer = buffer;
       node.start();

@@ -61,6 +61,9 @@ export function renderNode(n: UiNode, c: Size, files: ProjectFile[], vars: Recor
   return box;
 }
 
+/** 変数で表示が変わる種類の部品 */
+const CHANGING = new Set<UiNode["type"]>(["text", "button", "input", "gauge"]);
+
 /** 変数の値を文字とゲージに反映する */
 function update(box: HTMLElement, n: UiNode, vars: Record<string, unknown>) {
   const label = box.querySelector<HTMLElement>(":scope > [data-label]");
@@ -294,7 +297,7 @@ export function createGameUi(data: { files: ProjectFile[]; screen: Size; attache
         dirty = true;
       }
       if (dirty) draw();
-      else for (const { n, box } of nodes.values()) update(box, n, vars);
+      else for (const { n, box } of nodes.values()) if (CHANGING.has(n.type)) update(box, n, vars); // 画像や図形は毎フレーム見ない
       root.style.transform = `scale(${scale})`;
     },
   };
