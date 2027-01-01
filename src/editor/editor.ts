@@ -148,7 +148,7 @@ export function createEditor(project: Project) {
     return objects.filter((o) => ids.includes(o.id) || (o.group && groups.has(o.group))).map((o) => o.id);
   };
   const select = (ids: string[]) => { selected = ids; render(); };
-  /** additive(Shift)なら、選択済みは外し、未選択は足す */
+  /** additive(Ctrl)なら、選択済みは外し、未選択は足す */
   const pick = (ids: string[], additive: boolean, toggle: boolean) => {
     if (!additive) return select(ids);
     if (toggle && ids.every((id) => selected.includes(id))) return select(selected.filter((id) => !ids.includes(id)));
@@ -474,7 +474,7 @@ export function createEditor(project: Project) {
   const startPlay = async (fromStart = false, showLog = false, fullscreen = false, size = project.screen) => {
     if (starting) return;
     stopPlay?.();
-    const win = openPlayWindow(size);
+    const win = openPlayWindow();
     if (!win) {
       const note = h("p", {}, "ブラウザのアドレスバーで、このサイトのポップアップを「常に許可」にしてください。");
       // ボタンを押した直後なら、ウィンドウを開ける
@@ -727,6 +727,7 @@ export function createEditor(project: Project) {
     concealed,
     conceal,
     pick: (ids, additive) => pick(ids, additive, true),
+    select: (ids) => select(ids),
     menu: (id, x, y) => context(id, x, y),
     groupMenu: (ids, x, y) => { select(ids); objectMenu(x, y); },
     assign: (ids, master) => assign(ids, master),
@@ -1003,6 +1004,7 @@ export function createEditor(project: Project) {
     if (mod && e.code === "KeyZ") travel(e.shiftKey ? future : past, e.shiftKey ? past : future);
     else if (mod && e.code === "KeyY") travel(future, past);
     else if (mod && e.code === "KeyD") duplicate();
+    else if (mod && e.code === "KeyA" && !viewport.editing) select(objects.map((o) => o.id).filter(pickable));
     else if (mod) return;
     else if (e.code === "Delete" || e.code === "Backspace") remove();
     else return;

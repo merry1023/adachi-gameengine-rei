@@ -1,3 +1,4 @@
+import { lockTextSelection } from "./editor/textlock";
 import { blockContextMenu } from "./editor/windows";
 import { showTooltips } from "./editor/tooltips";
 import { sweepBlobs } from "./core/storage";
@@ -69,4 +70,5 @@ route();
 
 blockContextMenu();
 showTooltips();
+lockTextSelection();
 void sweepBlobs();

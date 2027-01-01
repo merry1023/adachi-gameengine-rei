@@ -38,6 +38,13 @@ function open(title: string, ok: string, no: string, body: Node[]): Promise<bool
     d.onclose = () => { d.remove(); resolve(d.returnValue === "ok"); };
     activeDocument().body.append(d);
     d.showModal();
+    // 名前の欄は、拡張子より前を選んだ状態にする
+    const field = [...d.querySelectorAll("input")].find((i) => i.type === "text" && i.value);
+    if (field) {
+      const dot = field.value.lastIndexOf(".");
+      field.focus();
+      field.setSelectionRange(0, dot > 0 ? dot : field.value.length);
+    }
   });
 }
 

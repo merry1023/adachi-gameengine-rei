@@ -12,6 +12,7 @@ interface Options {
   concealed: Set<string>;
   conceal(ids: string[], hide: boolean): void;
   pick(ids: string[], additive: boolean): void;
+  select(ids: string[]): void;
   menu(id: string, x: number, y: number): void;
   groupMenu(ids: string[], x: number, y: number): void;
   assign(ids: string[], master: string): void;
@@ -31,6 +32,19 @@ export function createOutliner(o: Options) {
   const list = h("ul", { className: "outliner" });
   const count = h("p", { className: "note" });
   search.oninput = () => render();
+  // Shiftは最後に選んだ行からの範囲、Ctrlは1つずつ追加・解除
+  const rows = new Map<HTMLElement, string[]>();
+  let anchor = "";
+  const click = (e: MouseEvent, button: HTMLElement, ids: string[]) => {
+    const all = [...list.querySelectorAll<HTMLElement>(".name")];
+    const from = all.findIndex((b) => rows.get(b)?.join() === anchor), to = all.indexOf(button);
+    if (e.shiftKey && from >= 0) {
+      o.select([...new Set(all.slice(Math.min(from, to), Math.max(from, to) + 1).flatMap((b) => rows.get(b) ?? []))]);
+    } else {
+      anchor = ids.join();
+      o.pick(ids, e.ctrlKey || e.metaKey);
+    }
+  };
   const accepts = (e: DragEvent) => !!e.dataTransfer?.types.some((t) => t === DRAG || t === FOLDER_DRAG);
   /** フォルダ(省略すると一番上の階層)へのドロップ */
   const drop = (folder?: string) => (e: DragEvent) => {
@@ -57,7 +71,8 @@ export function createOutliner(o: Options) {
     toggle.ariaLabel = closed ? "開く" : "折りたたむ";
     if (!children.length) toggle.style.visibility = "hidden";
     const name = button(label, () => {}, "name");
-    name.onclick = (e) => o.pick(ids, e.shiftKey);
+    name.onclick = (e) => click(e, name, ids);
+    rows.set(name, ids);
     name.ariaPressed = String(ids.every((id) => o.selected().includes(id)));
     const line = h("div", { className: "outliner-row" }, eye, toggle, name, h("small", {}, kind));
     return { name, item: h("li", {}, line, ...(children.length && !closed ? [h("ul", {}, ...children)] : [])) };
@@ -113,7 +128,8 @@ export function createOutliner(o: Options) {
       if (word && !children.length && !f.name.toLowerCase().includes(word)) return [];
       const ids = within(f).map((x) => x.id);
       const { name, item: li } = row(f.id, ids.length ? ids : [f.id], `📁 ${f.name}`, "フォルダ", children);
-      name.onclick = (e) => o.pick(ids, e.shiftKey);
+      name.onclick = (e) => click(e, name, ids);
+      rows.set(name, ids);
       name.ariaPressed = "false";
       name.oncontextmenu = (e) => { e.preventDefault(); o.folderMenu(f.id, e.clientX, e.clientY); };
       name.draggable = true;
@@ -122,6 +138,7 @@ export function createOutliner(o: Options) {
       name.ondrop = drop(f.id);
       return [li];
     });
+    for (const key of [...rows.keys()]) if (!key.isConnected) rows.delete(key);
     list.replaceChildren(...folderNodes(), ...nodes(roots.filter((x) => !known.has(x.folder!))));
     count.textContent = `${objects.length}個のオブジェクト(${o.selected().length}個を選択中)`;
   }

@@ -402,12 +402,12 @@ export function createViewport(events: Events) {
       const inside = (x: number, y: number) => x >= Math.min(from.x, e.clientX) && x <= Math.max(from.x, e.clientX) &&
         y >= Math.min(from.y, e.clientY) && y <= Math.max(from.y, e.clientY);
       if (editId) {
-        if (box) poly.box(inside, e.shiftKey);
-        else poly.pick(e.clientX, e.clientY, e.shiftKey);
+        if (box) poly.box(inside, e.shiftKey || e.ctrlKey || e.metaKey);
+        else poly.pick(e.clientX, e.clientY, e.shiftKey || e.ctrlKey || e.metaKey);
         target();
         updateHint();
-      } else if (box) events.onBox(objectsIn(inside), e.shiftKey);
-      else events.onPick(objectAt(e), e.shiftKey);
+      } else if (box) events.onBox(objectsIn(inside), e.shiftKey || e.ctrlKey || e.metaKey);
+      else events.onPick(objectAt(e), e.shiftKey || e.ctrlKey || e.metaKey);
     }
   };
   // 選択の処理で失敗しても、四角が残らないようにする

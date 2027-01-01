@@ -217,12 +217,12 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
     // 選択中のレイヤーの、手前の部品から調べる
     const hit = hitAt(mouse);
     if (hit) {
-      if (e.shiftKey) selected = selected.includes(hit.id) ? selected.filter((id) => id !== hit.id) : [...selected, hit.id];
+      if (e.shiftKey || e.ctrlKey || e.metaKey) selected = selected.includes(hit.id) ? selected.filter((id) => id !== hit.id) : [...selected, hit.id];
       else if (!selected.includes(hit.id)) selected = [hit.id];
       render();
-      if (!e.shiftKey) start(e, "g");
+      if (!(e.shiftKey || e.ctrlKey || e.metaKey)) start(e, "g");
     } else {
-      if (!e.shiftKey) selected = [];
+      if (!(e.shiftKey || e.ctrlKey || e.metaKey)) selected = [];
       render();
       stage.setPointerCapture(e.pointerId);
       const from = mouse;
@@ -408,6 +408,7 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
     } else if (mod && e.code === "KeyZ") travel(e.shiftKey ? future : past, e.shiftKey ? past : future);
     else if (mod && e.code === "KeyY") travel(future, past);
     else if (mod && e.code === "KeyC") copy();
+    else if (mod && e.code === "KeyA") { e.preventDefault(); selected = layer().nodes.map((n) => n.id); render(); }
     else if (mod && e.code === "KeyV") insert(clipboard);
     else if (mod && e.code === "KeyD") { const keep = clipboard; copy(); insert(clipboard); clipboard = keep; }
     else if (mod) return;
@@ -442,7 +443,11 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
       const b = button(n.name, () => {});
       b.onclick = (e) => {
         if (l.id !== layerId) { layerId = l.id; selected = []; }
-        selected = e.shiftKey ? [...new Set([...selected, n.id])] : [n.id];
+        const order = [...l.nodes].reverse().map((x) => x.id);
+        const from = order.indexOf(selected.at(-1) ?? ""), to = order.indexOf(n.id);
+        if (e.shiftKey && from >= 0) selected = [...new Set([...selected, ...order.slice(Math.min(from, to), Math.max(from, to) + 1)])];
+        else if (e.ctrlKey || e.metaKey) selected = selected.includes(n.id) ? selected.filter((id) => id !== n.id) : [...selected, n.id];
+        else selected = [n.id];
         render();
       };
       b.oncontextmenu = (e) => {

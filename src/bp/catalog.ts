@@ -216,6 +216,13 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
       item("リックロール", "egm_rickroll", { inputs: { URL: str(RICKROLL_URL) } }),
       item("これは「試練」だ", "egm_trial"),
       item("阿部寛のホームページ", "egm_abe"))),
+    folder("カウンター", item("増やす", "egm_counter_add", { inputs: { NAME: str("カウンター1"), VALUE: num(1) } }),
+      item("値", "egm_counter_get", { inputs: { NAME: str("カウンター1") } }),
+      item("0に戻す", "egm_counter_reset", { inputs: { NAME: str("カウンター1") } })),
+    folder("通知・URL・権限", item("アラートを表示", "egm_alert", { inputs: { TEXT: str("こんにちは") } }),
+      item("通知を送る", "egm_notify", { inputs: { TEXT: str("こんにちは") } }),
+      item("URLを開く", "egm_open_url", { inputs: { TEXT: str("https://example.com") } }),
+      item("許可を求める", "egm_permission")),
     folder("ログ", item("ログを出す。", "egm_log", { inputs: { TEXT: str(randomGreeting()) } }),
       item("ログ米を流す。", "egm_flow_log", { inputs: { TEXT: str("草") } })),
   ];

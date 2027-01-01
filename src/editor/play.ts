@@ -1,4 +1,5 @@
 // 再生は独立したウィンドウで行う。開発用の引き出しは Ctrl+Shiftを押したまま D→E→V で出す
+import { createGameRequests } from "./gamerequests";
 import type { ErrorPlace, GameData } from "../runtime/player";
 import { createDevKey } from "../runtime/input";
 import { createRecommended } from "./recommended";
@@ -14,9 +15,8 @@ const LOCKED_KEYS = ["Escape", "Tab", "ControlLeft", "ControlRight", "ShiftLeft"
   ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((c) => `Key${c}`), ..."0123456789".split("").map((c) => `Digit${c}`)];
 
 /** クリックの処理中に呼ぶ(後からだとブラウザに止められる) */
-export function openPlayWindow(screen: { width: number; height: number }) {
-  const scale = Math.min(1, (window.screen.availWidth * 0.9) / screen.width, (window.screen.availHeight * 0.85) / screen.height);
-  const win = openWindow("再生", screen.width * scale, screen.height * scale, false);
+export function openPlayWindow() {
+  const win = openWindow("再生", 0, 0, false);
   if (win) win.document.body.className = "play-window";
   return win;
 }
@@ -125,6 +125,7 @@ export function play(win: Window, data: GameData, onClose: () => void, onLog: (t
   });
 
   const recommended = createRecommended(win, () => frame.focus());
+  const requests = createGameRequests(win, (id, ok) => frame.contentWindow?.postMessage({ egmReply: id, ok }, "*"), () => frame.focus());
   win.addEventListener("message", (e) => {
     if (e.source !== frame.contentWindow) return;
     const { egm, text, place, state } = e.data ?? {};
@@ -160,6 +161,7 @@ export function play(win: Window, data: GameData, onClose: () => void, onLog: (t
       doc.body.append(gate);
     }
     else if (egm === "drawer") show();
+    else if (["alert", "notify", "openUrl", "permission"].includes(egm)) requests(egm, String(text), Number(e.data.id));
     else if (egm === "rickroll" || egm === "trial" || egm === "abe") recommended(egm, String(text));
     else if (egm === "restart") frame.srcdoc = `${frame.srcdoc}`; // 読み直すと最初から
     else if (egm === "log" || egm === "error") {

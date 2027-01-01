@@ -46,6 +46,13 @@ Blockly.common.defineBlocksWithJsonArray([
   { type: "egm_screen", message0: "画面の %1", args0: [dropdown("PROP", [["幅", "width"], ["高さ", "height"]])], output: "Number", colour: 180 },
   { type: "egm_rickroll", message0: "リックロール %1", args0: [value("URL")], colour: 290, ...statement },
   { type: "egm_trial", message0: "これは「試練」だ", colour: 290, ...statement },
+  { type: "egm_counter_add", message0: "カウンター %1 を %2 増やす", args0: [value("NAME", "String"), value("VALUE", "Number")], colour: 310, ...statement },
+  { type: "egm_counter_get", message0: "カウンター %1", args0: [value("NAME", "String")], output: "Number", colour: 310 },
+  { type: "egm_counter_reset", message0: "カウンター %1 を0に戻す", args0: [value("NAME", "String")], colour: 310, ...statement },
+  { type: "egm_alert", message0: "アラート %1 を表示して閉じるまで待つ", args0: [value("TEXT")], colour: 45, ...statement },
+  { type: "egm_notify", message0: "通知 %1 を送る", args0: [value("TEXT")], colour: 45, ...statement },
+  { type: "egm_open_url", message0: "URL %1 を新しいタブで開く", args0: [value("TEXT", "String")], colour: 45, ...statement },
+  { type: "egm_permission", message0: "%1 の許可を求める(許可されたら真)", args0: [dropdown("KIND", [["通知", "notification"], ["ポップアップ", "popup"], ["全画面表示", "fullscreen"]])], output: "Boolean", colour: 45 },
   { type: "egm_abe", message0: "阿部寛のホームページを開く", colour: 290, ...statement },
   { type: "egm_fullscreen", message0: "全画面表示にする", colour: 180, ...statement },
   { type: "egm_self", message0: "このオブジェクト", output: "Object", colour: 210 },
@@ -95,6 +102,13 @@ gen.forBlock["egm_mouse"] = (b) => [`game.input.mouse.${b.getFieldValue("PROP")}
 gen.forBlock["egm_screen"] = (b) => [`game.screen.${b.getFieldValue("PROP")}`, Order.MEMBER];
 gen.forBlock["egm_rickroll"] = (b) => `game.rickroll(${arg(b, "URL", "")});\n`;
 gen.forBlock["egm_trial"] = () => "game.trial();\n";
+gen.forBlock["egm_counter_add"] = (b) => `game.counter.add(${name(b)}, ${arg(b, "VALUE", "1")});\n`;
+gen.forBlock["egm_counter_get"] = (b) => [`game.counter.get(${name(b)})`, Order.FUNCTION_CALL];
+gen.forBlock["egm_counter_reset"] = (b) => `game.counter.reset(${name(b)});\n`;
+gen.forBlock["egm_alert"] = (b) => `await game.alert(${arg(b, "TEXT", "''")});\nloops = 0;\n`;
+gen.forBlock["egm_notify"] = (b) => `game.notify(${arg(b, "TEXT", "''")});\n`;
+gen.forBlock["egm_open_url"] = (b) => `game.openUrl(${arg(b, "TEXT", "''")});\n`;
+gen.forBlock["egm_permission"] = (b) => [`(await game.requestPermission('${b.getFieldValue("KIND")}'))`, Order.ATOMIC];
 gen.forBlock["egm_abe"] = () => "game.abeHiroshi();\n";
 gen.forBlock["egm_fullscreen"] = () => "game.screen.fullscreen();\n";
 gen.forBlock["egm_self"] = () => ["obj", Order.ATOMIC];

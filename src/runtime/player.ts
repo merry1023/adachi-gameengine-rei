@@ -57,7 +57,21 @@ const worldOf = (p: Point) => {
 
 let hideLoading = async () => {};
 
+// 再生タブに依頼して、返事を待つ
+const waiting = new Map<number, (ok: boolean) => void>();
+let asked = 0;
+const ask = (type: string, text: unknown) => new Promise<boolean>((resolve) => {
+  waiting.set(++asked, resolve);
+  parent.postMessage({ egm: type, text: String(text), id: asked }, "*");
+});
+addEventListener("message", (e) => {
+  if (e.source !== parent || typeof e.data?.egmReply !== "number") return;
+  waiting.get(e.data.egmReply)?.(!!e.data.ok);
+  waiting.delete(e.data.egmReply);
+});
+
 async function run(data: GameData) {
+  const counters = new Map<string, number>();
   await loadFonts(JSON.stringify([data.objects, data.levels, data.files.map((f) => f.code)])); // 文字を描く前にそろえる
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   document.body.append(renderer.domElement);
@@ -255,6 +269,22 @@ async function run(data: GameData) {
     rickroll: (url: unknown = RICKROLL_URL) => send("rickroll", String(url)),
     trial: () => send("trial"),
     abeHiroshi: () => send("abe"),
+    /** 名前ごとのカウンター。レベルを移動しても残る */
+    counter: {
+      get: (name: unknown) => counters.get(String(name)) ?? 0,
+      set: (name: unknown, value: unknown) => void counters.set(String(name), Number(value) || 0),
+      add: (name: unknown, n: unknown = 1) => {
+        const next = (counters.get(String(name)) ?? 0) + (Number(n) || 0);
+        counters.set(String(name), next);
+        return next;
+      },
+      reset: (name: unknown) => void counters.delete(String(name)),
+    },
+    alert: (text: unknown) => ask("alert", text),
+    notify: (text: unknown) => ask("notify", text),
+    openUrl: (url: unknown) => send("openUrl", String(url)),
+    /** "notification"・"popup"・"fullscreen"の許可を求める。成否を返す */
+    requestPermission: (kind: unknown) => ask("permission", kind),
     flowLog: createFlowLog((text) => send("log", `(米) ${text}`)),
     vars,
     /** このレベルだけの変数。レベルを読み込むと初期値に戻る */

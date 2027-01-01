@@ -151,3 +151,12 @@
 空の値(null・undefined)や、存在しないオブジェクトを使おうとしたときのエラー表示。
 
 樹形図のフォルダは「📁＋」で作り、オブジェクトをドラッグして入れる(右クリックで名前変更・削除・サブフォルダ)。ゲームの動きには影響しない。
+
+## カウンター・通知・URL・権限(js)
+| 内容 | js |
+|---|---|
+| カウンター | `game.counter.add(名前, 1)` / `get(名前)` / `set(名前, 値)` / `reset(名前)` |
+| アラート(閉じるまで待てる) | `await game.alert(文字)` |
+| 通知(先に許可が必要) | `game.notify(文字)` |
+| URLを新しいタブで開く | `game.openUrl("https://...")` |
+| 許可を求める | `await game.requestPermission("notification")`(popup / fullscreen) |

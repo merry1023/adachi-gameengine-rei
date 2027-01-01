@@ -29,7 +29,7 @@ export const blockContextMenu = () => listenAll("contextmenu", (e) => e.preventD
 
 /** sharedがfalseなら、エディタのキー操作を付けない(再生ウィンドウ) */
 export function openWindow(title: string, width: number, height: number, shared = true) {
-  const win = window.open("", "", `popup,width=${Math.round(width)},height=${Math.round(height)}`);
+  const win = width ? window.open("", "", `popup,width=${Math.round(width)},height=${Math.round(height)}`) : window.open("", "_blank"); // 大きさ0ならタブ
   if (!win) return;
   win.document.title = title;
   for (const style of document.querySelectorAll<HTMLElement>('style, link[rel="stylesheet"]')) {
