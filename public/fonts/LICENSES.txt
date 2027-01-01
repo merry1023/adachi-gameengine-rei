@@ -1,0 +1,4 @@
+keifont.ttf : けいふぉんと！ (Do-Font) Apache License 2.0 http://www.apache.org/licenses/LICENSE-2.0
+  https://font.sumomo.ne.jp/font_1.html
+NekoSpoon.ttf : ねこスプーン (Inatsuka Haru ほか) SIL Open Font License 1.1 http://scripts.sil.org/OFL
+  https://inatsuka.com/extra/nekospoon
