@@ -58,7 +58,9 @@ export function play(win: Window, data: GameData, onClose: () => void, onLog: (t
     stopped.textContent = pause.checked ? "時よ止まれ！" : "時は動き出す";
   };
   const world = el("label");
-  world.append(pause, "『世界(ザ・ワールド)』ッ！");
+  world.append(pause, el("ruby", "", "『世界』"));
+  world.lastElementChild!.append(el("rt", "", "ザ・ワールド"));
+  world.append("ッ！");
   levels.onchange = () => command("level", levels.value);
   const control = el("div");
   control.append(info, world, stopped, button("コマ送り", () => command("step")), button("レベルをやり直す", () => command("reload")), levels);

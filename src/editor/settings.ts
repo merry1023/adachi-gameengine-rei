@@ -1,13 +1,13 @@
 import { DEFAULT_LAST_ORDER, LAST_ORDERS, type Project } from "../core/project";
 import { saveProject } from "../core/storage";
-import { dialog, h } from "./dom";
+import { dialog, h, ruby } from "./dom";
 
 const RESOLUTIONS = [
   ["720p (HD)", 1280, 720], ["HD+", 1600, 900], ["1080p (Full HD)", 1920, 1080],
   ["1440p (WQHD)", 2560, 1440], ["4K (UHD)", 3840, 2160],
 ] as const;
 
-const field = (label: string, input: HTMLElement) => h("label", {}, label, input);
+const field = (label: string, input: HTMLElement) => h("label", {}, h("span", {}, ...ruby(label)), input);
 
 /** プロジェクト設定。保存したらtrue(pを直接書き換える) */
 export async function updateProjectSettings(p: Project) {

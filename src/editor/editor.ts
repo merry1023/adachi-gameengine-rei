@@ -1,5 +1,6 @@
 import { showStash } from "./stash";
 import { effectSettings, timeFx } from "./timefx";
+import { createManager } from "./manager";
 import { showFavorites } from "./favorites";
 import { createCamera, createObject, createText, nextCameraNo, isSceneObject, isShape, SHAPES, type SceneObject, type Shape, type Vec3 } from "../core/scene";
 import { ancestors, canBeMaster, cleanMasters, generation, setMaster, withMaids } from "../core/hierarchy";
@@ -505,7 +506,8 @@ export function createEditor(project: Project) {
     const first = (fromStart && project.levels.find((l) => l.id === project.startLevelId)) || level;
     const objectsOf = (l: typeof level) => (l === level ? objects : cleanMasters(l.objects.filter(isSceneObject)));
     stopPlay = play(win, structuredClone({ objects: objectsOf(first), files: list, levelId: first.id,
-      levels: project.levels.map((l) => ({ id: l.id, name: l.name, scripts: l.scripts, ui: l.ui, objects: objectsOf(l) })), audioInfo: info,
+      variables: project.variables,
+      levels: project.levels.map((l) => ({ id: l.id, name: l.name, variables: l.variables, scripts: l.scripts, ui: l.ui, objects: objectsOf(l) })), audioInfo: info,
       screen: project.screen, ui: first.ui ?? [], globalUi: project.globalUi ?? [],
       levelScripts: first.scripts ?? [], lastOrder: project.lastOrder, globalScripts: project.globalScripts ?? [] }),
       () => sounds.setPaused(!!current && !detached.has("scene")), (text, error, place) => content.log(text, error, place), showLog, fullscreen);
@@ -584,6 +586,12 @@ export function createEditor(project: Project) {
   };
   const levelBar = h("div", { className: "toolbar" }, levelSelect, button("追加", () => void addLevel()), button("名前", () => void renameLevel()),
     button("↑", () => moveLevel(-1)), button("↓", () => moveLevel(1)), button("削除", () => void removeLevel()));
+  const manager = createManager({
+    globals: () => (project.variables ??= []),
+    locals: () => (level.variables ??= []),
+    save: () => save(),
+    report: (message) => void report(message),
+  }, levelBar);
   const renderLevels = () => {
     levelSelect.replaceChildren(...project.levels.map((l) => h("option", { value: l.id }, l.name)));
     levelSelect.value = level.id;
@@ -731,6 +739,7 @@ export function createEditor(project: Project) {
 
   function render() {
     renderLevels();
+    manager.render();
     selected = selected.filter((id) => objects.some((o) => o.id === id));
     viewport.sync(objects, selected, files, concealed);
     sounds.sync(objects, files);
@@ -767,7 +776,7 @@ export function createEditor(project: Project) {
     renderTabs();
     const ui = panels();
     nav.dataset.title = ui ? "レイヤー" : "オブジェクト一覧";
-    nav.replaceChildren(...(ui ? [ui.list] : [levelBar, adder, list]));
+    nav.replaceChildren(...(ui ? [ui.list] : [adder, list, manager.element]));
     renderInspector();
     if (id) open.get(id)!.focus();
   };
@@ -960,7 +969,7 @@ export function createEditor(project: Project) {
     e.preventDefault();
   }, { signal: abort.signal });
 
-  const nav = h("nav", {}, levelBar, adder, list);
+  const nav = h("nav", {}, adder, list, manager.element);
   const shown = (label: string, el: HTMLElement, key: PanelKey): [string, (() => void)?] =>
     [`${el.hidden ? "　" : "✓"} ${label}`, detached.has(key) ? undefined : () => { el.hidden = !el.hidden; element.classList.toggle(`no-${key}`, el.hidden); }];
   // パネルを別ウィンドウに分ける

@@ -10,8 +10,16 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
+// 当て字の読みは、元の言葉の上に小さく表示する
+const RUBY = /(幻想殺し|打ち止め|一方通行|世界)[(（]([ァ-ヶー・]+)[)）]/;
+export function ruby(text: string): (Node | string)[] {
+  const found = RUBY.exec(text);
+  if (!found) return [text];
+  return [text.slice(0, found.index), h("ruby", {}, found[1], h("rt", {}, found[2])), ...ruby(text.slice(found.index + found[0].length))];
+}
+
 export const button = (label: string, onclick: () => void, className = "") =>
-  h("button", { type: "button", onclick, className }, label);
+  h("button", { type: "button", onclick, className, ...(RUBY.test(label) ? { ariaLabel: label } : {}) }, ...ruby(label));
 
 /** 入力欄つきのダイアログ。キャンセルならfalse */
 export function dialog(title: string, ok: string, ...body: Node[]): Promise<boolean> {

@@ -73,6 +73,8 @@ Blockly.common.defineBlocksWithJsonArray([
   { type: "egm_current_camera", message0: "使用中のカメラ", output: "Object", colour: 210 },
   { type: "egm_set_shared", message0: "ゲーム変数 %1 を %2 にする", args0: [value("NAME", "String"), value("VALUE")], colour: 310, ...statement },
   { type: "egm_change_shared", message0: "ゲーム変数 %1 を %2 増やす", args0: [value("NAME", "String"), value("VALUE", "Number")], colour: 310, ...statement },
+  { type: "egm_set_local", message0: "ローカル変数 %1 を %2 にする", args0: [value("NAME", "String"), value("VALUE")], colour: 310, ...statement },
+  { type: "egm_get_local", message0: "ローカル変数 %1", args0: [value("NAME", "String")], output: null, colour: 310 },
   { type: "egm_get_shared", message0: "ゲーム変数 %1", args0: [value("NAME", "String")], output: null, colour: 310 },
   { type: "egm_log", message0: "ログを出す。 %1", args0: [value("TEXT")], colour: 160, ...statement },
   { type: "egm_flow_log", message0: "ログ米を流す。 %1", args0: [value("TEXT")], colour: 160, ...statement },
@@ -128,6 +130,8 @@ gen.forBlock["egm_use_camera"] = (b) => `game.camera.use(${arg(b, "CAMERA", "1")
 gen.forBlock["egm_current_camera"] = () => ["game.camera.current", Order.MEMBER];
 gen.forBlock["egm_set_shared"] = (b) => `game.vars[${name(b)}] = ${arg(b, "VALUE")};\n`;
 gen.forBlock["egm_change_shared"] = (b) => `game.vars[${name(b)}] = (Number(game.vars[${name(b)}]) || 0) + (${arg(b, "VALUE")});\n`;
+gen.forBlock["egm_set_local"] = (b) => `game.local[${name(b)}] = ${arg(b, "VALUE")};\n`;
+gen.forBlock["egm_get_local"] = (b) => [`game.local[${name(b)}]`, Order.MEMBER];
 gen.forBlock["egm_get_shared"] = (b) => [`game.vars[${name(b)}]`, Order.MEMBER];
 gen.forBlock["egm_log"] = (b) => `game.log(${arg(b, "TEXT", "''")});\n`;
 // ログ米は右クリックで、履歴と速さを設定する

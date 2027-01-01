@@ -1,3 +1,4 @@
+import { initialValues, type Variable } from "../core/variables";
 import { loadFonts } from "../core/fonts";
 import { showLoading } from "./loading";
 import { createObject, nextCameraNo, SHAPES, type Shape } from "../core/scene";
@@ -19,7 +20,8 @@ export interface GameData {
   objects: SceneObject[];
   files: ProjectFile[];
   levelScripts: string[];
-  levels?: { id: string; name: string; objects: SceneObject[]; scripts?: string[]; ui?: string[] }[];
+  variables?: Variable[];
+  levels?: { variables?: Variable[]; id: string; name: string; objects: SceneObject[]; scripts?: string[]; ui?: string[] }[];
   levelId?: string;
   lastOrder?: number;
   globalScripts: string[];
@@ -104,7 +106,7 @@ async function run(data: GameData) {
   const sounds = createSounds();
   sounds.sync(data.objects, data.files);
   const byId = new Map(data.objects.map((o, i) => [o.id, meshes[i]]));
-  const vars: Record<string, unknown> = {};
+  const vars = initialValues(data.variables);
   const ui = createGameUi({ files: data.files, screen: data.screen, attached: [...(data.globalUi ?? []), ...data.ui] }, vars,
     { restart: () => send("restart"), error: (text) => send("error", text) });
   const sources = new Map<THREE.Object3D, SceneObject>();
@@ -252,6 +254,8 @@ async function run(data: GameData) {
     abeHiroshi: () => send("abe"),
     flowLog: createFlowLog((text) => send("log", `(米) ${text}`)),
     vars,
+    /** このレベルだけの変数。レベルを読み込むと初期値に戻る */
+    local: initialValues(data.levels?.find((l) => l.id === data.levelId)?.variables),
     ui: ui.api,
     camera: {
       /** 番号か名前でカメラを切り替える */
@@ -314,6 +318,7 @@ async function run(data: GameData) {
   const changeLevel = (level: (typeof levels)[number]) => {
     generation++;
     levelId = level.id;
+    game.local = initialValues(level.variables);
     [...sources.keys()].forEach((mesh) => destroy(mesh));
     instances = instances.filter((s) => globals.has(s));
     born = [];
@@ -363,7 +368,7 @@ async function run(data: GameData) {
     const xyz = (v: THREE.Vector3) => v.toArray().map((n) => Math.round(n * 100) / 100).join(", ");
     parent.postMessage({ egm: "state", state: {
       fps, paused, count: data.objects.length, level: levelId, levels: levels.map((l) => ({ id: l.id, name: l.name })),
-      vars: Object.entries(game.vars).map(([k, v]) => `${k} = ${show(v)}`),
+      vars: [...Object.entries(game.vars).map(([k, v]) => `${k} = ${show(v)}`), ...Object.entries(game.local).map(([k, v]) => `(ローカル) ${k} = ${show(v)}`)],
       objects: data.objects.slice(0, 200).map((o) => `${byId.get(o.id)!.name}(${xyz(byId.get(o.id)!.position)})`),
     } }, "*");
   };

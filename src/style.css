@@ -222,3 +222,8 @@ body.play-window { margin:0; padding:0; height:100vh; overflow:hidden; display:b
 .time-toast { position:fixed; right:16px; bottom:16px; z-index:1001; pointer-events:none; padding:8px 16px; border-radius:6px; background:#1b0008; color:#fff; border:2px solid #e0294a; font-weight:700; font-size:20px; animation:time-toast .45s forwards; }
 @keyframes time-toast { 0%, 66% { opacity:1; } 100% { opacity:0; } }
 .time-skip { position:fixed; inset:0; z-index:1000; pointer-events:none; }
+.editor > nav .manager { margin-top:12px; border-top:1px solid var(--line); padding-top:8px; }
+.manager [hidden] { display:none; }
+.var-row { display:grid; grid-template-columns:1fr auto; gap:4px; padding:6px 0; border-bottom:1px solid var(--line); }
+.var-row input, .var-row select { min-width:0; width:100%; box-sizing:border-box; }
+ruby rt { font-size:.55em; }

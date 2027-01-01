@@ -1,5 +1,5 @@
 // ブロックの追加メニュー(検索と、ジャンル別の階層)
-import { button, h } from "../editor/dom";
+import { button, h, ruby } from "../editor/dom";
 import type { Entry } from "./catalog";
 
 const STORE = "egm-bp-favorites";
@@ -35,7 +35,7 @@ export function createAddMenu(root: () => Entry[], choose: (entry: Entry, x: num
         choose(entry, at.x, at.y);
       }
     });
-    b.append(h("span", {}, entry.label), h("small", {}, "children" in entry ? "▸" : path));
+    b.append(h("span", {}, ...ruby(entry.label)), h("small", {}, "children" in entry ? "▸" : path));
     if ("children" in entry) return b;
     const liked = load().includes(keyOf(entry));
     const star = button(liked ? "★" : "☆", () => {
