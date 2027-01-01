@@ -966,7 +966,7 @@ export function createEditor(project: Project) {
     "クリック・Enterで確定 / Esc・右クリックで取消",
     "カメラ: ホイール押し込みドラッグで回転、Shift併用で移動",
     "Ctrl+P 検索・コマンド(名前や種類で絞り込み)",
-    "Ctrl+Z キング・クリムゾン / Ctrl+Y MANDAM / Ctrl+D 複製 / Delete 削除",
+    "Ctrl+Z MANDAM / Ctrl+Y キング・クリムゾン / Ctrl+D 複製 / Delete 削除",
   ].map((t) => h("p", {}, t)));
   const displaySettings = async () => {
     const view = h("select", {}, h("option", { value: "below" }, "アイコンの下に名前"),
@@ -987,7 +987,7 @@ export function createEditor(project: Project) {
   };
   const menus: Parameters<typeof createMenubar>[0] = [
     ["ファイル", () => [["ホームへ戻る", () => { location.hash = ""; }]]],
-    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索・コマンド(Ctrl+P)", search], ["アセットの確認(未使用・参照切れ)", inspectAssets], ["お気に入り", favorites], ["非表示をすべて解除", concealed.size ? revealAll : undefined], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["キング・クリムゾン", () => travel(past, future)], ["MANDAM", () => travel(future, past)], ["操作履歴", history],
+    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索・コマンド(Ctrl+P)", search], ["アセットの確認(未使用・参照切れ)", inspectAssets], ["お気に入り", favorites], ["非表示をすべて解除", concealed.size ? revealAll : undefined], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["MANDAM", () => travel(past, future)], ["キング・クリムゾン", () => travel(future, past)], ["操作履歴", history],
       ["複製", selected.length && !viewport.editing ? duplicate : undefined], ["削除", selected.length && !viewport.editing ? remove : undefined]]],
     ["常識改変", () => [["常識改変を開く", async () => { if (await updateProjectSettings(project)) { document.querySelector("h1")!.textContent = project.name; backup(); } }]]],
     ["UI", () => [["新しいUIファイル", () => { content.element.hidden = false; element.classList.remove("no-content"); content.createUi(); }]]],

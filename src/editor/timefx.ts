@@ -1,4 +1,4 @@
-// Undo(キング・クリムゾン)とRedo(MANDAM)の表示と演出
+// Undo(MANDAM)とRedo(キング・クリムゾン)の表示と演出
 import { dialog, h } from "./dom";
 import { activeDocument } from "./windows";
 
@@ -83,6 +83,6 @@ function timeSkip(doc: Document) {
 
 export function timeFx(kind: "undo" | "redo") {
   const doc = activeDocument();
-  if (kind === "undo" && enabled()) timeSkip(doc);
-  toast(doc, kind === "undo" ? "キング・クリムゾン" : "MANDAM");
+  if (kind === "redo" && enabled()) timeSkip(doc);
+  toast(doc, kind === "undo" ? "MANDAM" : "キング・クリムゾン");
 }
