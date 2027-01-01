@@ -1,6 +1,6 @@
-// ブロックの複数選択。BかShiftを押しながら引っ張った四角で選び、まとめて移動・削除する
+// ブロックの複数選択。BかShiftを押しながら引っ張った四角で選び、まとめて移動・複製・削除する
 import * as Blockly from "blockly/core";
-import { h } from "../editor/dom";
+import { createPopup, h } from "../editor/dom";
 
 type Block = Blockly.BlockSvg;
 
@@ -27,15 +27,58 @@ export function createMultiSelect(ws: Blockly.WorkspaceSvg, stage: HTMLElement) 
     return false;
   };
 
+  /** 選んだかたまりの先頭(他の選んだブロックと一緒に動かないもの) */
+  const roots = () => alive().filter((b) => {
+    const previous = b.getPreviousBlock() as Block | null;
+    return !inside(b) && !(previous && previous.getNextBlock() === b && selected.has(previous));
+  });
+
+  /** 選んだ分だけを写し取る(下につながる選んでいないブロックは含めない) */
+  const copyStates = () => {
+    const save = (block: Block): Blockly.serialization.blocks.State => {
+      const state = Blockly.serialization.blocks.save(block, { addCoordinates: true, addNextBlocks: false, saveIds: false })!;
+      const next = block.getNextBlock() as Block | null;
+      if (next && selected.has(next)) state.next = { block: save(next) };
+      return state;
+    };
+    return roots().map(save);
+  };
+  let clipboard: Blockly.serialization.blocks.State[] = [];
+
+  /** 写しを少しずらして置き、置いた方を選び直す */
+  const paste = (states: Blockly.serialization.blocks.State[]) => {
+    if (!states.length) return;
+    Blockly.Events.setGroup(true);
+    clear();
+    for (const state of states) {
+      let block = Blockly.serialization.blocks.append(
+        { ...state, x: (state.x ?? 0) + 30, y: (state.y ?? 0) + 30 }, ws, { recordUndo: true }) as Block | null;
+      for (let s: typeof state | undefined = state; s && block; s = s.next?.block, block = block.getNextBlock() as Block | null) mark(block, true);
+    }
+    Blockly.Events.setGroup(false);
+  };
+  const duplicate = () => paste(copyStates());
+
+  const removeAll = () => {
+    Blockly.Events.setGroup(true);
+    for (const block of detach()) {
+      const chain = [block];
+      while (chain.at(-1)!.getNextBlock()) chain.push(chain.at(-1)!.getNextBlock() as Block);
+      chain.reverse().forEach((b) => { if (!b.isDisposed()) b.dispose(false); });
+    }
+    selected.clear();
+    Blockly.Events.setGroup(false);
+  };
+
+  const popup = createPopup();
+  stage.append(popup.element);
+
   /**
    * 選んでいないブロックから切り離して、選んだかたまりの先頭を返す。
    * 抜いた場所の前後はつなぎ直す
    */
   const detach = () => {
-    const heads = alive().filter((b) => {
-      const previous = b.getPreviousBlock() as Block | null;
-      return !inside(b) && !(previous && previous.getNextBlock() === b && selected.has(previous));
-    });
+    const heads = roots();
     for (const head of heads) {
       let tail = head;
       while (tail.getNextBlock() && selected.has(tail.getNextBlock() as Block)) tail = tail.getNextBlock() as Block;
@@ -107,11 +150,29 @@ export function createMultiSelect(ws: Blockly.WorkspaceSvg, stage: HTMLElement) 
       heads.forEach((b) => b.moveBy(dx, dy));
       last = { x: e.clientX, y: e.clientY };
       Blockly.Events.setGroup(false);
-    }, () => {});
+    }, (e) => {
+      // ゴミ箱の上で離したら、まとめて削除する
+      const bin = stage.querySelector(".blocklyTrash")?.getBoundingClientRect();
+      if (heads && bin && e.clientX >= bin.left && e.clientX <= bin.right && e.clientY >= bin.top && e.clientY <= bin.bottom) {
+        Blockly.Events.setGroup(group);
+        heads.forEach((b) => b.dispose(false));
+        selected.clear();
+        Blockly.Events.setGroup(false);
+      }
+    });
   };
 
   stage.addEventListener("pointerdown", (e) => {
     const target = e.target as Element;
+    // 選んだブロックの右クリックは、まとめて操作するメニューにする
+    const hit = e.button === 2 && alive().length > 1 && target.closest(".blocklyBlockCanvas") ? blockAt(target) : undefined;
+    if (hit && selected.has(hit)) {
+      e.preventDefault();
+      e.stopPropagation();
+      Blockly.hideChaff();
+      popup.open(e.clientX, e.clientY, [[`${alive().length}個を複製`, duplicate], [`${alive().length}個を削除`, removeAll]]);
+      return;
+    }
     // 右側のボタンやゴミ箱、スクロールバーはそのまま
     if (e.button !== 0 || !target.closest(".blocklyBlockCanvas, .blocklyMainBackground")) return;
     if (bKey || e.shiftKey) selectBox(e);
@@ -128,22 +189,22 @@ export function createMultiSelect(ws: Blockly.WorkspaceSvg, stage: HTMLElement) 
   addEventListener("keydown", (e) => {
     if (!stage.offsetParent || typing(e)) return;
     if (e.code === "KeyB" && !e.ctrlKey && !e.metaKey) { bKey = true; return; }
-    if (!alive().length) return;
-    if (e.code === "Escape") return clear();
-    if (e.code !== "Delete" && e.code !== "Backspace") return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    Blockly.Events.setGroup(true);
-    for (const block of detach()) {
-      const chain = [block];
-      while (chain.at(-1)!.getNextBlock()) chain.push(chain.at(-1)!.getNextBlock() as Block);
-      chain.reverse().forEach((b) => { if (!b.isDisposed()) b.dispose(false); });
+    const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+    const command = e.ctrlKey || e.metaKey;
+    // まとめてコピーした分は、選択を外したあとでも貼り付けられる
+    if (command && e.code === "KeyV" && clipboard.length) { stop(); return paste(clipboard); }
+    if (!alive().length) {
+      if (command && (e.code === "KeyC" || e.code === "KeyX")) clipboard = []; // 1個のコピーはBlocklyに任せる
+      return;
     }
-    selected.clear();
-    Blockly.Events.setGroup(false);
+    if (e.code === "Escape") return clear();
+    if (command && e.code === "KeyD") { stop(); duplicate(); }
+    else if (command && e.code === "KeyC") { stop(); clipboard = copyStates(); }
+    else if (command && e.code === "KeyX") { stop(); clipboard = copyStates(); removeAll(); }
+    else if (e.code === "Delete" || e.code === "Backspace") { stop(); removeAll(); }
   }, { capture: true, signal });
   addEventListener("keyup", (e) => { if (e.code === "KeyB") bKey = false; }, { signal });
   addEventListener("blur", () => (bKey = false), { signal });
 
-  return { dispose() { clear(); abort.abort(); } };
+  return { dispose() { clear(); abort.abort(); popup.dispose(); } };
 }
