@@ -24,7 +24,7 @@ function toast(doc: Document, text: string) {
   setTimeout(() => element.remove(), 450); // 0.3秒見せて、残りで消える
 }
 
-/** 時が飛ぶ演出: 画面が赤黒い宇宙に覆われ、ひび割れて砕け散る。操作は止めない */
+/** 時が飛ぶ演出: ピンクの帯が横に走って画面を覆い、ちぎれて流れ去る。操作は止めない */
 function timeSkip(doc: Document) {
   const win = doc.defaultView!;
   if (win.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -35,62 +35,47 @@ function timeSkip(doc: Document) {
   doc.body.append(canvas);
   const g = canvas.getContext("2d")!;
 
-  // 少しずらした格子を三角形に割って、破片にする
-  const cols = 7, rows = 5;
-  const points = Array.from({ length: rows + 1 }, (_, y) => Array.from({ length: cols + 1 }, (_, x) => [
-    (x + (x && x < cols ? Math.random() * 0.7 - 0.35 : 0)) * (width / cols),
-    (y + (y && y < rows ? Math.random() * 0.7 - 0.35 : 0)) * (height / rows),
-  ]));
-  const shards = points.slice(1).flatMap((row, y) => row.slice(1).flatMap((_, x) => {
-    const a = points[y][x], b = points[y][x + 1], c = points[y + 1][x + 1], d = points[y + 1][x];
-    return [[a, b, c], [a, c, d]].map((p) => ({ p, cx: (p[0][0] + p[1][0] + p[2][0]) / 3, cy: (p[0][1] + p[1][1] + p[2][1]) / 3, spin: Math.random() * 3 - 1.5, speed: 0.4 + Math.random() }));
+  const COUNT = 9, row = height / COUNT;
+  const bands = Array.from({ length: COUNT }, (_, i) => ({
+    y: (i + 0.5) * row, enter: Math.random() * 0.18, leave: 0.55 + Math.random() * 0.2, phase: Math.random() * 7,
   }));
-  const stars = Array.from({ length: 160 }, () => ({ angle: Math.random() * Math.PI * 2, distance: Math.random() }));
+  const lines = Array.from({ length: 70 }, () => ({ y: Math.random() * height, x: Math.random(), length: 0.1 + Math.random() * 0.4, size: 1 + Math.random() * 4 }));
+  const paint = g.createLinearGradient(0, 0, width, height);
+  ["#4a0f30", "#ff5fb8", "#b0204a", "#ffd0ea", "#e0409a", "#5a1440"].forEach((color, i, all) => paint.addColorStop(i / (all.length - 1), color));
+  const clamp = (v: number) => Math.min(1, Math.max(0, v));
 
-  const space = g.createRadialGradient(width / 2, height / 2, 0, width / 2, height / 2, Math.hypot(width, height) / 2);
-  space.addColorStop(0, "#5a0018");
-  space.addColorStop(0.5, "#21000f");
-  space.addColorStop(1, "#050008");
-
-  const LENGTH = 900;
+  const LENGTH = 1000;
   let from: number | undefined;
   const frame = (now: number) => {
     from ??= now;
     const t = (now - from) / LENGTH;
     if (t >= 1 || !canvas.isConnected) return canvas.remove();
     g.clearRect(0, 0, width, height);
-    const burst = Math.max(0, (t - 0.4) / 0.6); // 0.4から砕け始める
-    for (const s of shards) {
-      g.save();
-      const push = burst * burst * s.speed * 1.4;
-      g.translate(s.cx + (s.cx - width / 2) * push, s.cy + (s.cy - height / 2) * push);
-      g.rotate(s.spin * burst);
-      g.scale(1 - burst * 0.6, 1 - burst * 0.6);
-      g.translate(-s.cx, -s.cy);
-      g.globalAlpha = Math.min(1, t / 0.12) * (1 - burst);
-      g.beginPath();
-      s.p.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.save();
+    g.beginPath();
+    for (const band of bands) {
+      // 右から左へ走り込み、後ろの端が追いかけて抜けていく
+      const head = width * (1 - (1 - (1 - clamp((t - band.enter) / 0.3)) ** 3) * 1.15);
+      const tail = width * (1.15 - clamp((t - band.leave) / (1 - band.leave)) ** 2 * 1.3);
+      if (head >= tail) continue;
+      // 途中で太って隣とつながり、抜けるときは細くなる
+      const half = (row / 2) * (0.2 + clamp((t - band.enter - 0.1) / 0.25) * 0.95) * (1 - clamp((t - band.leave) / 0.3) * 0.7);
+      const wave = (x: number) => Math.sin(x / 90 + band.phase + t * 14) * row * 0.18;
+      const steps = 16, at = (i: number) => head + ((tail - head) * i) / steps;
+      g.moveTo(head, band.y);
+      for (let i = 0; i <= steps; i++) g.lineTo(at(i), band.y - half + wave(at(i)));
+      for (let i = steps; i >= 0; i--) g.lineTo(at(i), band.y + half + wave(at(i) * 1.3));
       g.closePath();
-      g.fillStyle = space;
-      g.fill();
-      if (t > 0.25) {
-        g.strokeStyle = "#ff3b5c";
-        g.lineWidth = 1.5;
-        g.stroke();
-      }
-      g.restore();
     }
-    // 中心から流れる星
-    g.globalAlpha = Math.min(1, t / 0.12) * (1 - burst);
-    g.strokeStyle = "#fff";
-    for (const s of stars) {
-      const r = ((s.distance + t * 0.8) % 1) * Math.hypot(width, height) * 0.5, tail = r * 0.88;
-      g.beginPath();
-      g.moveTo(width / 2 + Math.cos(s.angle) * tail, height / 2 + Math.sin(s.angle) * tail);
-      g.lineTo(width / 2 + Math.cos(s.angle) * r, height / 2 + Math.sin(s.angle) * r);
-      g.stroke();
+    g.clip();
+    g.fillStyle = paint;
+    g.fillRect(0, 0, width, height);
+    g.fillStyle = "rgba(255, 240, 250, 0.7)";
+    for (const line of lines) {
+      const x = ((((line.x - t * 2.5) % 1) + 1) % 1) * width * 1.5 - width * 0.25;
+      g.fillRect(x, line.y, line.length * width, line.size);
     }
-    g.globalAlpha = 1;
+    g.restore();
     win.requestAnimationFrame(frame);
   };
   win.requestAnimationFrame(frame);
