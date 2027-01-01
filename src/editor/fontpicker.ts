@@ -23,7 +23,7 @@ export function fontPicker(value: string, choose: (id: string) => void) {
   }), value);
   list.append(...Object.entries(FONTS).map(([id, label]) => {
     const extra = EXTRA_FONTS.find((f) => f.id === id);
-    const b = button(extra && !extra.file ? `${label}(要インストール)` : label, () => void loadFonts(id).then(() => choose(id)));
+    const b = button(label, () => void loadFonts(id).then(() => choose(id)));
     if (extra) b.style.fontFamily = `"${extra.family}", sans-serif`;
     return withLink(b, id);
   }));

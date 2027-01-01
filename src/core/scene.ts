@@ -72,7 +72,9 @@ export function createText(): SceneObject {
     text: { content: "テキスト", size: 48, color: "#ffffff", background: "#1c2430", showBackground: true, bold: false, align: "center", font: "gothic" } };
 }
 
-const isText = (t: any) => typeof t?.content === "string" && Number.isFinite(t.size) && typeof t.color === "string" &&
+// 削除したフォントを使っていた文字が消えないように、ゴシックに置き換える
+const REMOVED_FONTS = ["shigoto", "asobi", "crayon"];
+const isText = (t: any) => (REMOVED_FONTS.includes(t?.font) && (t.font = "gothic"), true) && typeof t?.content === "string" && Number.isFinite(t.size) && typeof t.color === "string" &&
   typeof t.background === "string" && Object.hasOwn(ALIGNS, t.align) && Object.hasOwn(FONTS, t.font);
 
 export const nextCameraNo = (objects: SceneObject[]) => Math.max(0, ...objects.map((o) => o.camera?.no ?? 0)) + 1;
