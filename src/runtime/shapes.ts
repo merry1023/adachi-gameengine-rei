@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { clone as cloneModel } from "three/addons/utils/SkeletonUtils.js";
 import type { ProjectFile } from "../core/files";
 import { loadModel } from "./models";
 import { primitive } from "../core/mesh";
@@ -77,6 +78,7 @@ function speakerTexture(muted: boolean) {
 
 const disposeMaterial = (material: THREE.Material | THREE.Material[]) => {
   for (const m of [material].flat()) {
+    if (m.userData.shared) continue;
     const map = (m as THREE.MeshBasicMaterial).map;
     if (map && !map.userData.shared) map.dispose();
     m.dispose();
@@ -88,7 +90,8 @@ export function disposeMesh(mesh: THREE.Mesh) {
     if (child.userData.isObject) continue; // maidは別のオブジェクトなので残す
     child.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
-      o.geometry.dispose();
+      if (!o.geometry.userData.shared) o.geometry.dispose();
+      if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose(); // 骨は複製ごとに別
       disposeMaterial(o.material);
     });
     mesh.remove(child);
@@ -131,6 +134,42 @@ function sharedImage(data: string) {
   return map;
 }
 
+// ゲーム中は、同じモデルを何個置いても読み込みは1回にして、形と材質を共有する
+type Loaded = Awaited<ReturnType<typeof loadModel>>;
+const models = new Map<string, { data: string; ready: Promise<Loaded> }>();
+function sharedModel(file: ProjectFile, siblings: ProjectFile[]) {
+  let entry = models.get(file.id);
+  if (!entry || entry.data !== file.data) {
+    const ready = loadModel(file, siblings, new Set()).then((loaded) => {
+      loaded.object.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        o.geometry.userData.shared = true;
+        for (const m of [o.material].flat() as THREE.Material[]) m.userData.shared = true;
+      });
+      return loaded;
+    });
+    models.set(file.id, entry = { data: file.data!, ready });
+  }
+  return entry.ready.then(({ object }) => ({ object: cloneModel(object) }));
+}
+
+/** どのオブジェクトも使っていないモデルを解放する(レベルを切り替えた後に呼ぶ) */
+export function releaseModels(objects: SceneObject[]) {
+  const used = new Set(objects.flatMap((o) => (o.type === "model" ? [o.asset] : [])));
+  for (const [id, entry] of models) {
+    if (used.has(id)) continue;
+    models.delete(id);
+    entry.ready.then(({ object }) => object.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.geometry.dispose();
+      for (const m of [o.material].flat() as THREE.Material[]) {
+        for (const value of Object.values(m)) if (value instanceof THREE.Texture) value.dispose();
+        m.dispose();
+      }
+    }), () => {});
+  }
+}
+
 /** 位置・回転・拡大率は変えずに、見た目だけを反映する(スクリプトからの変更にも使う) */
 export function applyAppearance(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile[], editor = false) {
   const image = o.type === "image" ? files.find((f) => f.id === o.asset)?.data : undefined;
@@ -166,7 +205,9 @@ export function applyAppearance(mesh: THREE.Mesh, o: SceneObject, files: Project
       const holder = new THREE.Group();
       mesh.add(holder);
       const siblings = files.filter((f) => f.parent === model?.parent);
-      mesh.userData.ready = (model?.data ? loadModel(model, siblings, new Set()) : Promise.reject(new Error("ファイルがありません")))
+      // エディタは素材の差し替えが多いので、画像と同じくその都度読み込む
+      const load = () => (editor ? loadModel(model!, siblings, new Set()) : sharedModel(model!, siblings));
+      mesh.userData.ready = (model?.data ? load() : Promise.reject(new Error("ファイルがありません")))
         .then(({ object }) => {
           if (/\.fbx$/i.test(model!.name)) object.scale.multiplyScalar(0.01); // FBXはcm単位が多い
           holder.add(object);

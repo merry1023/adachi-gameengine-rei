@@ -7,7 +7,7 @@ import { createInput } from "./input";
 import * as THREE from "three";
 import type { ProjectFile } from "../core/files";
 import type { SceneObject } from "../core/scene";
-import { applyObject, createMesh, createSounds, disposeMesh } from "./shapes";
+import { applyObject, createMesh, createSounds, disposeMesh, releaseModels } from "./shapes";
 import type { AudioInfo } from "./audio";
 import { createStruct } from "../core/struct";
 import { RICKROLL_URL } from "../core/recommended";
@@ -369,6 +369,7 @@ async function run(data: GameData) {
     const made = objects.map((o) => add(o, scene, true));
     objects.forEach((o, i) => { if (o.master) byId.get(o.master)?.add(made[i]); });
     active = objects.filter((o) => o.camera).sort((a, b) => a.camera!.no - b.camera!.no)[0];
+    releaseModels(data.objects);
     sounds.sync(data.objects, data.files);
     const first = instances.length;
     ui.setLevel([...(data.globalUi ?? []), ...(level.ui ?? [])]);
