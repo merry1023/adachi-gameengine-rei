@@ -35,7 +35,10 @@ interface Script { start?: Function; update?: Function; block?: () => string }
 interface Instance extends Script { api?: object; id: string; name: string; obj: THREE.Mesh | null }
 export interface ErrorPlace { file: string; line?: number; block?: string }
 
-const send = (type: string, text = "", place?: ErrorPlace) => parent.postMessage({ egm: type, text, place }, "*");
+// 空の値(nullやundefined)を使おうとしたエラーは「ぬるぽ」と表示する
+const NULL_ERROR = /(TypeError: .*(Cannot (read|set) propert\w+ (\S+ )?of (null|undefined)|(null|undefined) is not an object|is (null|undefined)|can't access property).*|Error: 対象のオブジェクトがありません.*)/;
+const send = (type: string, text = "", place?: ErrorPlace) =>
+  parent.postMessage({ egm: type, text: type === "error" ? text.replace(NULL_ERROR, "ぬるぽ($1)") : text, place }, "*");
 
 // 再生は別ウィンドウなので、postMessageの送信元は再生ウィンドウ(parent)ではなく、それを開いた編集画面になる
 const fromEditor = (e: MessageEvent) => !!e.source && (e.source === parent || e.source === parent.opener);

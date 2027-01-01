@@ -1,3 +1,5 @@
+import { renameInBp, renameInJs, renameInUi } from "../core/rename";
+import { createOutliner } from "./outliner";
 import { showStash } from "./stash";
 import { effectSettings, timeFx } from "./timefx";
 import { createManager } from "./manager";
@@ -31,7 +33,7 @@ import { createSounds, mergeObjects } from "../runtime/shapes";
 import type { AudioInfo } from "../runtime/audio";
 import { allowFolder, chooseFolder, clearFolder, flushBackup, getSource, scheduleBackup, setSource, supported } from "../core/backup";
 import { ELEMENTS, type ElementKind } from "./polyedit";
-import { button, confirmDialog, createPopup, dialog, h } from "./dom";
+import { button, confirmDialog, createPopup, dialog, h, ruby } from "./dom";
 import { openPlayWindow, play } from "./play";
 import { createViewport, type Mode } from "./viewport";
 
@@ -591,7 +593,30 @@ export function createEditor(project: Project) {
     locals: () => (level.variables ??= []),
     save: () => save(),
     report: (message) => void report(message),
+    rename: (scope, from, to) => renameVariable(scope === "globals" ? "vars" : "local", from, to),
   }, levelBar);
+  /** スクリプトとUI内の変数名を書き換える。開いているタブは、書き戻されないように先に閉じる */
+  async function renameVariable(root: "vars" | "local", from: string, to: string) {
+    for (const id of [...open.keys()]) {
+      if (["js", "bp", "ui"].includes(files.find((f) => f.id === id)?.kind ?? "")) await close(id, true);
+    }
+    const attached = (l: typeof level) => [...(l.scripts ?? []), ...(l === level ? objects : l.objects.filter(isSceneObject)).flatMap((o) => o.scripts ?? [])];
+    const own = new Set([...attached(level), ...(project.globalScripts ?? [])]);
+    // 別のレベルの同じ名前のローカル変数を使うファイルは、書き換えない
+    const shared = new Set(project.levels.filter((l) => l !== level && l.variables?.some((v) => v.name === from)).flatMap(attached));
+    const skipped: string[] = [];
+    for (const f of files) {
+      if (f.code === undefined) continue;
+      if (root === "local" && (!own.has(f.id) || shared.has(f.id))) {
+        if (own.has(f.id)) skipped.push(f.name);
+        continue;
+      }
+      if (f.kind === "js") f.code = renameInJs(f.code, root, from, to);
+      else if (f.kind === "bp") f.code = renameInBp(f.code, root, from, to);
+      else if (f.kind === "ui" && root === "vars") f.code = renameInUi(f.code, from, to);
+    }
+    if (skipped.length) report(`別のレベルでも使うため書き換えていません: ${skipped.join("、")}`);
+  }
   const renderLevels = () => {
     levelSelect.replaceChildren(...project.levels.map((l) => h("option", { value: l.id }, l.name)));
     levelSelect.value = level.id;
@@ -626,7 +651,6 @@ export function createEditor(project: Project) {
     toolbar.replaceChildren(...([["translate", "移動"], ["rotate", "回転"], ["scale", "拡大"]] as [Mode, string][])
       .map(([m, label]) => button(label + "ハンドル", () => viewport.setMode(m))), pickFilter, ...edit, ...uiControls(), status);
   }
-  const list = h("ul");
   const inspector = h("aside");
 
   const panels = () => (current ? open.get(current)?.panels : undefined);
@@ -697,45 +721,17 @@ export function createEditor(project: Project) {
       h("div", { className: "row" }, button("設定をコピー", copySettings), ...(copied ? [button("設定を貼り付け", pasteSettings)] : [])), actions);
   }
 
-  const OBJECT_DRAG = "application/x-egm-object";
-  function renderList() {
-    const item = (o: SceneObject): HTMLLIElement => {
-      const gen = generation(objects, o.id);
-      const b = button(`${concealed.has(o.id) ? "🚫 " : ""}${gen > 1 ? `gen${gen} ` : ""}${o.name}`, () => {});
-      b.onclick = (e) => pick([o.id], e.shiftKey, true);
-      b.oncontextmenu = (e) => { e.preventDefault(); context(o.id, e.clientX, e.clientY); };
-      b.ariaPressed = String(selected.includes(o.id));
-      b.draggable = true;
-      b.ondragstart = (e) => e.dataTransfer!.setData(OBJECT_DRAG, o.id);
-      b.ondragover = (e) => e.dataTransfer?.types.includes(OBJECT_DRAG) && e.preventDefault();
-      b.ondrop = (e) => {
-        const id = e.dataTransfer?.getData(OBJECT_DRAG);
-        if (!id || id === o.id) return;
-        e.preventDefault();
-        // 選択中のものをドラッグした場合は、選択全体を移す
-        assign(selected.includes(id) && !selected.includes(o.id) ? selected : [id], o.id);
-      };
-      const maids = objects.filter((x) => x.master === o.id);
-      return h("li", {}, b, ...(maids.length ? [h("ul", { className: "children" }, ...nodes(maids))] : []));
-    };
-    let number = 0;
-    /** 同じmasterを持つ兄弟を並べる。グループは兄弟の中でまとめる */
-    function nodes(siblings: SceneObject[]): HTMLLIElement[] {
-      const groups = new Map<string, SceneObject[]>();
-      for (const o of siblings) if (o.group) groups.set(o.group, [...(groups.get(o.group) ?? []), o]);
-      // 1個だけ残ったグループは表示しない
-      for (const [key, members] of groups) if (members.length < 2) groups.delete(key);
-      const grouped = [...groups.values()].map((members) => {
-        const ids = members.map((o) => o.id);
-        const head = button(`📦 グループ${++number}`, () => {});
-        head.onclick = (e) => pick(ids, e.shiftKey, true);
-        head.oncontextmenu = (e) => { e.preventDefault(); select(ids); objectMenu(e.clientX, e.clientY); };
-        return h("li", {}, head, h("ul", { className: "children" }, ...members.map(item)));
-      });
-      return [...grouped, ...siblings.filter((o) => !groups.has(o.group!)).map(item)];
-    }
-    list.replaceChildren(...nodes(objects.filter((o) => !o.master)));
-  }
+  const outliner = createOutliner({
+    objects: () => objects,
+    selected: () => selected,
+    concealed,
+    conceal,
+    pick: (ids, additive) => pick(ids, additive, true),
+    menu: (id, x, y) => context(id, x, y),
+    groupMenu: (ids, x, y) => { select(ids); objectMenu(x, y); },
+    assign: (ids, master) => assign(ids, master),
+  });
+  const navTitle = h("div", { className: "nav-title" }, ...ruby("樹形図の設計者(ツリーダイアグラム)"));
 
   function render() {
     renderLevels();
@@ -743,7 +739,7 @@ export function createEditor(project: Project) {
     selected = selected.filter((id) => objects.some((o) => o.id === id));
     viewport.sync(objects, selected, files, concealed);
     sounds.sync(objects, files);
-    renderList();
+    outliner.render();
     applyOverlay();
     renderToolbar();
     renderInspector();
@@ -775,8 +771,9 @@ export function createEditor(project: Project) {
     }
     renderTabs();
     const ui = panels();
-    nav.dataset.title = ui ? "レイヤー" : "オブジェクト一覧";
-    nav.replaceChildren(...(ui ? [ui.list] : [adder, list, manager.element]));
+    nav.dataset.title = ui ? "レイヤー" : "";
+    nav.classList.toggle("tree", !ui);
+    nav.replaceChildren(...(ui ? [ui.list] : [navTitle, adder, outliner.element, manager.element]));
     renderInspector();
     if (id) open.get(id)!.focus();
   };
@@ -969,12 +966,12 @@ export function createEditor(project: Project) {
     e.preventDefault();
   }, { signal: abort.signal });
 
-  const nav = h("nav", {}, adder, list, manager.element);
+  const nav = h("nav", { className: "tree" }, navTitle, adder, outliner.element, manager.element);
   const shown = (label: string, el: HTMLElement, key: PanelKey): [string, (() => void)?] =>
     [`${el.hidden ? "　" : "✓"} ${label}`, detached.has(key) ? undefined : () => { el.hidden = !el.hidden; element.classList.toggle(`no-${key}`, el.hidden); }];
   // パネルを別ウィンドウに分ける
   type PanelKey = "scene" | "nav" | "aside" | "content";
-  const PANELS: Record<PanelKey, string> = { scene: "3Dビュー", nav: "オブジェクト一覧", aside: "インスペクタ", content: "コンテンツ" };
+  const PANELS: Record<PanelKey, string> = { scene: "3Dビュー", nav: "樹形図の設計者(ツリーダイアグラム)", aside: "インスペクタ", content: "コンテンツ" };
   const detached = new Map<PanelKey, { win: Window; restore(): void }>();
   const placeholder = h("div", { className: "pane detached-note", hidden: true },
     h("p", {}, "3Dビューは別ウィンドウで表示中です。"), button("ここに戻す", () => dock("scene")));
@@ -1045,7 +1042,7 @@ export function createEditor(project: Project) {
       ["複製", selected.length && !viewport.editing ? duplicate : undefined], ["削除", selected.length && !viewport.editing ? remove : undefined]]],
     ["常識改変", () => [["常識改変を開く", async () => { if (await updateProjectSettings(project)) { document.querySelector("h1")!.textContent = project.name; backup(); } }]]],
     ["UI", () => [["新しいUIファイル", () => { content.element.hidden = false; element.classList.remove("no-content"); content.createUi(); }]]],
-    ["ウィンドウレイアウト", () => [shown("オブジェクト一覧", nav, "nav"), shown("インスペクタ", inspector, "aside"),
+    ["ウィンドウレイアウト", () => [shown("樹形図の設計者(ツリーダイアグラム)", nav, "nav"), shown("インスペクタ", inspector, "aside"),
       shown("コンテンツ", content.element, "content"),
       ...(Object.keys(PANELS) as PanelKey[]).map(windowItem),
       ["左右を入れ替える", () => element.classList.toggle("swap")],

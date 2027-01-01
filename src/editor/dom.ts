@@ -11,7 +11,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(
 }
 
 // 当て字の読みは、元の言葉の上に小さく表示する
-const RUBY = /(幻想殺し|打ち止め|一方通行|世界)[(（]([ァ-ヶー・]+)[)）]/;
+const RUBY = /(幻想殺し|打ち止め|一方通行|世界|樹形図の設計者)[(（]([ァ-ヶー・]+)[)）]/;
 export function ruby(text: string): (Node | string)[] {
   const found = RUBY.exec(text);
   if (!found) return [text];

@@ -227,3 +227,13 @@ body.play-window { margin:0; padding:0; height:100vh; overflow:hidden; display:b
 .var-row { display:grid; grid-template-columns:1fr auto; gap:4px; padding:6px 0; border-bottom:1px solid var(--line); }
 .var-row input, .var-row select { min-width:0; width:100%; box-sizing:border-box; }
 ruby rt { font-size:.55em; }
+.editor > nav.tree::before { display:none; }
+.nav-title { font-size:12px; font-weight:700; padding:6px 0 4px; border-bottom:1px solid var(--line); margin-bottom:8px; }
+.outliner, .outliner ul { list-style:none; margin:0; padding:0; }
+.outliner ul { padding-left:14px; }
+.outliner li { display:block; padding:0; border:0; }
+.outliner-pane > input { width:100%; box-sizing:border-box; margin:6px 0; }
+.outliner-row { display:flex; align-items:center; gap:2px; }
+.outliner-row .eye, .outliner-row .toggle { flex:none; width:22px; padding:0; border-color:transparent; background:none; }
+.outliner-row .name { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; text-align:left; }
+.outliner-row small { flex:none; opacity:.6; font-size:11px; }

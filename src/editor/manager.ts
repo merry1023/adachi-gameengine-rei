@@ -7,6 +7,7 @@ interface Options {
   locals(): Variable[];
   save(): void;
   report(message: string): void;
+  rename(scope: "globals" | "locals", from: string, to: string): Promise<void>;
 }
 
 export function createManager(o: Options, levelPane: HTMLElement) {
@@ -20,14 +21,16 @@ export function createManager(o: Options, levelPane: HTMLElement) {
   };
   const row = (v: Variable) => {
     const name = h("input", { value: v.name, ariaLabel: "変数名", maxLength: 40 });
-    name.onchange = () => {
+    name.onchange = async () => {
       const next = name.value.trim();
       if (!next || o[scope]().some((x) => x !== v && x.name === next)) {
         o.report("変数名が空か、同じ名前があります");
         name.value = v.name;
         return;
       }
+      const from = v.name;
       v.name = next;
+      await o.rename(scope, from, next);
       o.save();
     };
     const type = select(v.type, VARIABLE_TYPES, (t) => {
@@ -68,8 +71,7 @@ export function createManager(o: Options, levelPane: HTMLElement) {
     o.save();
     render();
   };
-  const variablePane = h("div", {}, scopes, button("変数を追加", add), rows,
-    h("p", { className: "note" }, "名前を変えても、スクリプト内の名前は自動では変わりません。"));
+  const variablePane = h("div", {}, scopes, button("変数を追加", add), rows, h("p", { className: "note" }, "名前を変えると、スクリプトとUI内の名前も書き換わります。"));
 
   const pages: [string, HTMLElement][] = [["変数", variablePane], ["レベル", levelPane]];
   const tabs = h("div", { className: "tabs" });

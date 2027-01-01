@@ -1,0 +1,91 @@
+// オブジェクト一覧(樹形図の設計者)。検索・表示の切り替え・折りたたみ・種類の表示
+import { generation } from "../core/hierarchy";
+import type { SceneObject } from "../core/scene";
+import { button, h } from "./dom";
+
+const KINDS: Record<string, string> = { camera: "カメラ", sound: "音", image: "画像", model: "3Dモデル", mesh: "結合", text: "テキスト" };
+
+interface Options {
+  objects(): SceneObject[];
+  selected(): string[];
+  concealed: Set<string>;
+  conceal(ids: string[], hide: boolean): void;
+  pick(ids: string[], additive: boolean): void;
+  menu(id: string, x: number, y: number): void;
+  groupMenu(ids: string[], x: number, y: number): void;
+  assign(ids: string[], master: string): void;
+}
+
+const DRAG = "application/x-egm-object";
+
+export function createOutliner(o: Options) {
+  const collapsed = new Set<string>();
+  const search = h("input", { type: "search", placeholder: "検索", ariaLabel: "オブジェクトを検索" });
+  const list = h("ul", { className: "outliner" });
+  const count = h("p", { className: "note" });
+  search.oninput = () => render();
+
+  const row = (key: string, ids: string[], label: string, kind: string, children: HTMLLIElement[]) => {
+    const hidden = ids.every((id) => o.concealed.has(id));
+    const eye = button(hidden ? "🚫" : "👁", () => o.conceal(ids, !hidden), "eye");
+    eye.ariaLabel = hidden ? "表示する" : "一時的に非表示";
+    const closed = collapsed.has(key) && !search.value;
+    const toggle = button(closed ? "▸" : "▾", () => {
+      if (!collapsed.delete(key)) collapsed.add(key);
+      render();
+    }, "toggle");
+    toggle.ariaLabel = closed ? "開く" : "折りたたむ";
+    if (!children.length) toggle.style.visibility = "hidden";
+    const name = button(label, () => {}, "name");
+    name.onclick = (e) => o.pick(ids, e.shiftKey);
+    name.ariaPressed = String(ids.every((id) => o.selected().includes(id)));
+    const line = h("div", { className: "outliner-row" }, eye, toggle, name, h("small", {}, kind));
+    return { name, item: h("li", {}, line, ...(children.length && !closed ? [h("ul", {}, ...children)] : [])) };
+  };
+
+  function render() {
+    const objects = o.objects();
+    const word = search.value.trim().toLowerCase();
+    const maidsOf = (id: string) => objects.filter((x) => x.master === id);
+    const matches = (x: SceneObject): boolean => !word || x.name.toLowerCase().includes(word) || maidsOf(x.id).some(matches);
+    const item = (x: SceneObject): HTMLLIElement => {
+      const gen = generation(objects, x.id);
+      const { name, item: li } = row(x.id, [x.id], `${gen > 1 ? `gen${gen} ` : ""}${x.name}`, KINDS[x.type] ?? "図形", nodes(maidsOf(x.id)));
+      name.oncontextmenu = (e) => { e.preventDefault(); o.menu(x.id, e.clientX, e.clientY); };
+      name.draggable = true;
+      name.ondragstart = (e) => e.dataTransfer!.setData(DRAG, x.id);
+      name.ondragover = (e) => e.dataTransfer?.types.includes(DRAG) && e.preventDefault();
+      name.ondrop = (e) => {
+        const id = e.dataTransfer?.getData(DRAG);
+        if (!id || id === x.id) return;
+        e.preventDefault();
+        // 選択中のものをドラッグした場合は、選択全体を移す
+        const selected = o.selected();
+        o.assign(selected.includes(id) && !selected.includes(x.id) ? selected : [id], x.id);
+      };
+      return li;
+    };
+    let number = 0;
+    /** 同じmasterを持つ兄弟を並べる。グループは兄弟の中でまとめる */
+    function nodes(siblings: SceneObject[]): HTMLLIElement[] {
+      const groups = new Map<string, SceneObject[]>();
+      for (const x of siblings) if (x.group) groups.set(x.group, [...(groups.get(x.group) ?? []), x]);
+      // 1個だけ残ったグループは表示しない
+      for (const [key, members] of groups) if (members.length < 2) groups.delete(key);
+      const grouped = [...groups].flatMap(([key, members]) => {
+        number++;
+        const shown = members.filter(matches);
+        if (!shown.length) return [];
+        const ids = members.map((x) => x.id);
+        const { name, item: li } = row(key, ids, `📦 グループ${number}`, "グループ", shown.map(item));
+        name.oncontextmenu = (e) => { e.preventDefault(); o.groupMenu(ids, e.clientX, e.clientY); };
+        return [li];
+      });
+      return [...grouped, ...siblings.filter((x) => !groups.has(x.group!) && matches(x)).map(item)];
+    }
+    list.replaceChildren(...nodes(objects.filter((x) => !x.master)));
+    count.textContent = `${objects.length}個のオブジェクト(${o.selected().length}個を選択中)`;
+  }
+
+  return { element: h("div", { className: "outliner-pane" }, search, list, count), render };
+}
