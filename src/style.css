@@ -256,3 +256,4 @@ nav.tree > .manager { height:40%; min-height:80px; overflow:auto; margin-top:0; 
 .editor { user-select:none; }
 .editor input, .editor textarea, .editor .cm-editor, .editor .cm-editor * { user-select:text; }
 body.allow-select .editor, body.allow-select .editor * { user-select:text !important; }
+.error-hint { font-size:12px; opacity:.85; }

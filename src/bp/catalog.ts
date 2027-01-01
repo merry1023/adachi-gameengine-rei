@@ -5,7 +5,7 @@ import * as Blockly from "blockly/core";
 import type { ProjectFile } from "../core/files";
 import { parseStruct, structName } from "../core/struct";
 
-export interface Assets { structs: ProjectFile[]; sounds: string[]; media: string[] }
+export interface Assets { structs: ProjectFile[]; sounds: string[]; media: string[]; objects: string[]; levels: string[] }
 
 type State = Blockly.serialization.blocks.State;
 export type Entry =
@@ -105,7 +105,8 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
     folder("オブジェクト",
       folder("対象",
         item("このオブジェクト", "egm_self"),
-        item("名前で探す", "egm_find", { inputs: { NAME: str("立方体") } })),
+        item("名前で探す", "egm_find", { inputs: { NAME: str("立方体") } }),
+        folder("今のレベルのオブジェクトから選ぶ", ...assets.objects.map((n) => item(n, "egm_find", { inputs: { NAME: str(n) } })))),
       folder("動かす",
         folder("移動", xyz("移動する", "egm_move"), xyz("白井ブロック(位置を決める)", "egm_set_position")),
         folder("回転",
@@ -140,6 +141,7 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
         item("テキストの内容などを調べる", "egm_get_prop", { fields: { PROP: "text" }, inputs: { T: me } }))),
     folder("レベル",
       item("名前を指定して移動", "egm_load_level", { inputs: { NAME: str("レベル2") } }),
+      folder("レベルを選んで移動", ...assets.levels.map((n) => item(n, "egm_load_level", { inputs: { NAME: str(n) } }))),
       item("今のレベルをやり直す", "egm_reload_level"),
       item("次のレベルに移動", "egm_next_level")),
     folder("生成",

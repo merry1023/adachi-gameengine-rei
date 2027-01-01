@@ -28,6 +28,7 @@ import { activeDocument, allDocuments, closeWindow, listenAll, openWindow } from
 import { structName } from "../core/struct";
 import { uiName } from "../core/ui";
 import { createUiView } from "./uiview";
+import { workspaceItems, type Layout } from "./workspaces";
 import { mediaType, uniqueName, type ProjectFile } from "../core/files";
 import { createSounds, mergeObjects } from "../runtime/shapes";
 import type { AudioInfo } from "../runtime/audio";
@@ -654,6 +655,16 @@ export function createEditor(project: Project) {
   const inspector = h("aside");
 
   const panels = () => (current ? open.get(current)?.panels : undefined);
+  /** 選択中の色を持つオブジェクトを、まとめて同じ色にする */
+  const colorAll = (many: SceneObject[]) => {
+    const targets = many.filter((o) => o.type !== "sound" && !o.camera);
+    if (!targets.length) return [];
+    const ids = new Set(targets.map((o) => o.id));
+    const input = h("input", { type: "color", value: targets[0].color });
+    input.onchange = () => commit(objects.map((o) => (!ids.has(o.id) ? o
+      : { ...o, color: input.value, ...(o.geometry?.c && { geometry: { v: o.geometry.v, f: o.geometry.f } }) })));
+    return [h("label", {}, `色(${targets.length}個まとめて)`, input)];
+  };
   function renderInspector() {
     const ui = panels();
     if (ui) return inspector.replaceChildren(ui.props);
@@ -672,7 +683,7 @@ export function createEditor(project: Project) {
       const join = button("1つに結合", merge);
       join.disabled = !mergeable();
       return inspector.replaceChildren(h("h3", {}, `${many.length}個を選択中`),
-        h("div", { className: "row" }, button("グループ化", () => setGroup(crypto.randomUUID())), join), craftwork(many), concealBox(many),
+        h("div", { className: "row" }, button("グループ化", () => setGroup(crypto.randomUUID())), join), craftwork(many), concealBox(many), ...colorAll(many),
         h("div", { className: "row" }, ...(copied ? [button("設定を貼り付け", pasteSettings)] : [])), actions);
     }
     const o = many[0];
@@ -873,6 +884,8 @@ export function createEditor(project: Project) {
         structs: files.filter((x) => x.kind === "struct"),
         sounds: files.filter((x) => mediaType(x) === "audio").map((x) => x.name),
         media: files.filter((x) => mediaType(x) === "image" || mediaType(x) === "video").map((x) => x.name),
+        objects: [...new Set(objects.map((x) => x.name))],
+        levels: project.levels.map((x) => x.name),
       }), () => files);
       if (wanted) inner.reveal?.(wanted);
     }).catch(() => element.replaceChildren(h("p", { className: "note" }, "読み込めませんでした。ページを再読み込みしてください。")));
@@ -1082,6 +1095,19 @@ export function createEditor(project: Project) {
       box.click();
     }
   };
+  const currentLayout = (): Layout => ({
+    hidden: { nav: !!nav.hidden, aside: !!inspector.hidden, content: !!content.element.hidden },
+    swap: element.classList.contains("swap"), sizes: splitters.get(),
+  });
+  const applyLayout = (layout: Layout) => {
+    dockAll(); // 別ウィンドウのパネルは戻してから並べる
+    for (const [key, panel] of [["nav", nav], ["aside", inspector], ["content", content.element]] as const) {
+      panel.hidden = !!layout.hidden[key];
+      element.classList.toggle(`no-${key}`, panel.hidden);
+    }
+    element.classList.toggle("swap", !!layout.swap);
+    splitters.set(layout.sizes);
+  };
   const menus: Parameters<typeof createMenubar>[0] = [
     ["ファイル", () => [["ホームへ戻る", () => { location.hash = ""; }]]],
     ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索・コマンド(Ctrl+P)", search], ["アセットの確認(未使用・参照切れ)", inspectAssets], ["お気に入り", favorites], ["一時退避スペース", stashSpace], ["非表示をすべて解除", concealed.size ? revealAll : undefined], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["MANDAM", () => travel(past, future)], ["キング・クリムゾン", () => travel(future, past)], ["操作履歴", history],
@@ -1092,6 +1118,7 @@ export function createEditor(project: Project) {
       shown("コンテンツ", content.element, "content"),
       ...(Object.keys(PANELS) as PanelKey[]).map(windowItem),
       ["左右を入れ替える", () => element.classList.toggle("swap")],
+      ...workspaceItems(currentLayout, applyLayout, report),
       ["初期状態に戻す", () => { dockAll(); nav.hidden = inspector.hidden = content.element.hidden = false; element.className = "editor"; splitters.reset(); }]]],
     ["環境設定", () => [["表示設定", () => void displaySettings()], ["コード表示", () => void codeStyleSettings()], ["キー設定", viewport.openKeySettings], ["操作一覧", () => void help()], ["演出", () => void effectSettings()],
       [`${getSource() === "browser" ? "✓" : "　"} ブラウザから読み込む`, () => setSource("browser")],
