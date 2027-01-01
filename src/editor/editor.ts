@@ -660,10 +660,30 @@ export function createEditor(project: Project) {
     const targets = many.filter((o) => o.type !== "sound" && !o.camera);
     if (!targets.length) return [];
     const ids = new Set(targets.map((o) => o.id));
-    const input = h("input", { type: "color", value: targets[0].color });
+    const input = h("input", { type: "color", value: targets[0].text?.color ?? targets[0].color });
     input.onchange = () => commit(objects.map((o) => (!ids.has(o.id) ? o
+      : o.text ? { ...o, text: { ...o.text, color: input.value } } // テキストは文字色を変える
       : { ...o, color: input.value, ...(o.geometry?.c && { geometry: { v: o.geometry.v, f: o.geometry.f } }) })));
     return [h("label", {}, `色(${targets.length}個まとめて)`, input)];
+  };
+  /** 全部がテキスト、または全部が音のときに、まとめて変えられる項目 */
+  const typeAll = (many: SceneObject[]) => {
+    const ids = new Set(many.map((o) => o.id));
+    const each = (change: (o: SceneObject) => Partial<SceneObject>) =>
+      commit(objects.map((o) => (ids.has(o.id) ? { ...o, ...change(o) } : o)));
+    if (many.every((o) => o.text)) {
+      const size = h("input", { type: "number", min: "1", max: "500", placeholder: String(many[0].text!.size) });
+      size.onchange = () => {
+        if (Number.isFinite(size.valueAsNumber)) each((o) => ({ text: { ...o.text!, size: Math.min(500, Math.max(1, size.valueAsNumber)) } }));
+      };
+      return [h("label", {}, "フォントサイズ(まとめて)", size)];
+    }
+    if (!many.every((o) => o.type === "sound")) return [];
+    return ([["muted", "ミュート"], ["falloff", "距離減衰"]] as const).map(([key, label]) => {
+      const box = h("input", { type: "checkbox", checked: many.every((o) => o[key]) });
+      box.onchange = () => each(() => ({ [key]: box.checked }));
+      return h("label", { className: "check" }, box, label);
+    });
   };
   function renderInspector() {
     const ui = panels();
@@ -683,7 +703,7 @@ export function createEditor(project: Project) {
       const join = button("1つに結合", merge);
       join.disabled = !mergeable();
       return inspector.replaceChildren(h("h3", {}, `${many.length}個を選択中`),
-        h("div", { className: "row" }, button("グループ化", () => setGroup(crypto.randomUUID())), join), craftwork(many), concealBox(many), ...colorAll(many),
+        h("div", { className: "row" }, button("グループ化", () => setGroup(crypto.randomUUID())), join), craftwork(many), concealBox(many), ...colorAll(many), ...typeAll(many),
         h("div", { className: "row" }, ...(copied ? [button("設定を貼り付け", pasteSettings)] : [])), actions);
     }
     const o = many[0];
