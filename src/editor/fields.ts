@@ -1,6 +1,7 @@
 // インスペクタの、テキストと面の画像・動画の欄
+import { fontPicker } from "./fontpicker";
 import { mediaType, type ProjectFile } from "../core/files";
-import { ALIGNS, FACES, FONTS, SHAPE_FACES, type Face, type SceneObject, type Shape, type TextData } from "../core/scene";
+import { ALIGNS, FACES, SHAPE_FACES, type Face, type SceneObject, type Shape, type TextData } from "../core/scene";
 import { FILE_DRAG } from "./content";
 import { h } from "./dom";
 
@@ -24,7 +25,7 @@ export function textFields(o: SceneObject, patch: Change, redraw: () => void) {
     input.onchange = () => set({ [key]: input.value });
     return input;
   };
-  const choice = <K extends "align" | "font">(key: K, options: Record<string, string>) => {
+  const choice = <K extends "align">(key: K, options: Record<string, string>) => {
     const select = h("select", {}, ...Object.entries(options).map(([value, label]) => h("option", { value }, label)));
     select.value = t[key];
     select.onchange = () => set({ [key]: select.value });
@@ -38,7 +39,7 @@ export function textFields(o: SceneObject, patch: Change, redraw: () => void) {
     h("label", {}, "背景色", color("background")),
     check("太字", t.bold, (on) => set({ bold: on })),
     h("label", {}, "文字揃え", choice("align", ALIGNS)),
-    h("label", {}, "フォント", choice("font", FONTS)),
+    h("div", {}, "フォント", fontPicker(t.font, (font) => set({ font }))),
   ];
 }
 

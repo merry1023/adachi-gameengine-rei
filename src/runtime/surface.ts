@@ -1,5 +1,6 @@
 // 文字の画像化と、面に貼る画像・動画の管理
 import * as THREE from "three";
+import { EXTRA_FONTS } from "../core/fonts";
 import { mediaType, type ProjectFile } from "../core/files";
 import { FACES, SHAPE_FACES, isShape, type Face, type SceneObject, type TextData } from "../core/scene";
 
@@ -7,6 +8,7 @@ const FONT_FAMILY: Record<TextData["font"], string> = {
   gothic: 'system-ui, "Noto Sans JP", sans-serif',
   mincho: '"Noto Serif JP", "Yu Mincho", "Hiragino Mincho ProN", serif',
   mono: 'ui-monospace, "Noto Sans Mono", monospace',
+  ...Object.fromEntries(EXTRA_FONTS.map((f) => [f.id, `"${f.family}", sans-serif`])),
 };
 
 /** 文字を描いた画像と、板の大きさ(文字の大きさ100で高さ約1) */

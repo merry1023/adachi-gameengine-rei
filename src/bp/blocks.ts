@@ -1,4 +1,5 @@
 // 🐾STAND Engine-零用のブロックと、そのJavaScriptへの変換
+import { FONTS } from "../core/scene";
 import { SYNC_HINTS } from "../core/hints";
 import * as Blockly from "blockly/core";
 import "blockly/blocks";
@@ -217,7 +218,7 @@ const COLORS = [["白", "#ffffff"], ["黒", "#000000"], ["灰", "#808080"], ["�
   ["緑", "#43a047"], ["水色", "#29b6f6"], ["青", "#1e6fe0"], ["紫", "#8e44ad"], ["桃", "#f06292"]];
 const FACE = [["すべての面", "all"], ["前", "front"], ["後ろ", "back"], ["右", "right"], ["左", "left"], ["上", "top"], ["下", "bottom"], ["側面", "side"]];
 const TEXT_ALIGN = [["左揃え", "left"], ["中央揃え", "center"], ["右揃え", "right"]];
-const TEXT_FONT = [["ゴシック", "gothic"], ["明朝", "mincho"], ["等幅", "mono"]];
+const TEXT_FONT = Object.entries(FONTS).map(([id, label]) => [label, id]);
 const set = (type: string, message0: string, args0: object[], colour: number) => ({ type, message0, args0, colour, ...statement });
 const get = (type: string, message0: string, args0: object[], colour: number, output: string | null = null) =>
   ({ type, message0, args0, colour, output, inputsInline: true });
