@@ -1,9 +1,9 @@
 // UIの編集タブ。部品の一覧はオブジェクト一覧の場所、設定はインスペクタの場所に出す
 import { mediaType, type ProjectFile } from "../core/files";
-import { ACTIONS, allowed, centerOf, containerOf, cornersOf, descendants, newLayer, newNode, NODE_TYPES, parseUi, uiName,
+import { ACTIONS, centerOf, containerOf, cornersOf, descendants, newLayer, newNode, NODE_TYPES, parseUi, raise, uiName,
   type Layer, type NodeType, type Size, type UiDoc, type UiNode } from "../core/ui";
 import { renderLayer } from "../runtime/ui";
-import { button, h } from "./dom";
+import { button, createPopup, dialog, h } from "./dom";
 import { listenAll } from "./windows";
 
 let clipboard: UiNode[] = [];
@@ -54,20 +54,16 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
     render();
   };
 
-  /** レイヤーの部品を書き換える。重なる場合は変えずにfalse */
+  /** レイヤーの部品を書き換える(重なってもよい) */
   const attempt = (changes: Map<string, Partial<UiNode>>) => {
-    const before = layer();
-    const after: Layer = { ...before, nodes: before.nodes.map((n) => ({ ...n, ...changes.get(n.id) })) };
-    if (!allowed(before, after, o.screen())) return false;
-    for (const n of before.nodes) Object.assign(n, changes.get(n.id));
-    return true;
+    for (const n of layer().nodes) Object.assign(n, changes.get(n.id));
   };
-  const edit = (changes: Map<string, Partial<UiNode>>) => {
-    const state = JSON.stringify(doc);
-    if (attempt(changes)) { record(state); persist(); message = ""; }
-    else message = "他の部品と重なるため変更できません(重ねるには別のレイヤーを使います)";
-    render();
-  };
+  /** moveは位置を動かす操作。動かしたものを手前にする */
+  const edit = (changes: Map<string, Partial<UiNode>>, move = false) => commit(() => {
+    attempt(changes);
+    if (move) raise(layer(), new Set(changes.keys()));
+    message = "";
+  });
 
   // 画面の表示
   let scale = 0.5;
@@ -75,6 +71,8 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
   const marks = h("div", { className: "ui-marks" });
   const marquee = h("div", { className: "marquee", hidden: true });
   stage.append(canvas, marks, marquee);
+  const popup = createPopup();
+  element.append(popup.element);
   const offset = () => {
     const s = o.screen();
     return { x: (stage.clientWidth - s.width * scale) / 2, y: (stage.clientHeight - s.height * scale) / 2 };
@@ -99,7 +97,22 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
     scale = Math.max(0.05, Math.min((stage.clientWidth - 32) / s.width, (stage.clientHeight - 32) / s.height));
     const at = offset();
     Object.assign(canvas.style, { left: `${at.x}px`, top: `${at.y}px`, width: `${s.width}px`, height: `${s.height}px`, transform: `scale(${scale})` });
-    canvas.replaceChildren(...doc.layers.filter((l) => !l.hidden || l.id === layerId).map((l) => renderLayer(l, s, o.files())));
+    // 動かしている間は、レイヤーに関係なく最前面に描く
+    const moving = op?.moved ? new Set(op.nodes.map((n) => n.id)) : undefined;
+    canvas.replaceChildren(...doc.layers.filter((l) => !l.hidden || l.id === layerId).map((l) => renderLayer(l, s, o.files(), (n, box) => {
+      if (moving && l.id === layerId && moving.has(n.id)) box.style.visibility = "hidden";
+    })));
+    if (!moving) return drawMarks();
+    const all = descendants(layer(), new Set(moving));
+    const path = new Set(all);
+    for (const id of moving) for (let p = layer().nodes.find((n) => n.id === id)?.parent; p; p = layer().nodes.find((n) => n.id === p)?.parent) path.add(p);
+    canvas.append(renderLayer({ ...layer(), nodes: layer().nodes.filter((n) => path.has(n.id)) }, s, o.files(), (n, box) => {
+      // 親は位置を合わせるためだけに置き、見せない
+      if (!all.has(n.id)) for (const part of box.children) (part as HTMLElement).style.visibility = "hidden";
+    }));
+    drawMarks();
+  }
+  function drawMarks() {
     marks.replaceChildren(...chosen().map((n) => {
       const [a, b, c, d] = stageCorners(layer(), n);
       const outline = h("div", { className: "ui-outline" });
@@ -120,7 +133,7 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
   // 移動・拡大縮小・回転(G・S・Rとドラッグ)
   interface Op { kind: "g" | "s" | "r" | "resize"; from: Point; before: string; nodes: UiNode[]; axis?: "x" | "y"; typed: string; drag: boolean; moved: boolean }
   let op: Op | undefined;
-  let blocked = false; // 直前の変形が重なりで止まった
+  let cancelled = false;
   let mouse: Point = { x: 0, y: 0 };
   const local = (e: { clientX: number; clientY: number }) => {
     const r = stage.getBoundingClientRect();
@@ -129,7 +142,6 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
   function begin(kind: Op["kind"], drag: boolean) {
     const nodes = movable();
     if (!nodes.length) return;
-    blocked = false;
     op = { kind, from: mouse, before: JSON.stringify(doc), nodes: structuredClone(nodes), typed: "", drag, moved: false };
     status();
   }
@@ -180,31 +192,28 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
       const factor = number ?? distance(mouse) / Math.max(distance(from), 1);
       return { w: size(node.w * (axis === "y" ? 1 : factor)), h: size(node.h * (axis === "x" ? 1 : factor)) };
     };
-    const full = new Map(nodes.map((x) => [x.id, change(x)]));
-    // ぶつかる場合は、片方の軸だけでも動かす
-    const fits = attempt(full);
-    blocked = !fits;
-    if (!fits && kind === "g") for (const key of ["x", "y"] as const) attempt(new Map(nodes.map((x) => [x.id, { [key]: full.get(x.id)![key] }])));
+    attempt(new Map(nodes.map((x) => [x.id, change(x)])));
     op.moved = true;
     draw();
     status();
   }
   function finish(ok: boolean) {
     if (!op) return;
-    const { before, moved } = op;
+    const { before, moved, nodes } = op;
     op = undefined;
     if (!ok) doc = JSON.parse(before);
-    else if (moved && JSON.stringify(doc) !== before) { record(before); persist(); }
+    else if (moved && JSON.stringify(doc) !== before) { raise(layer(), new Set(nodes.map((n) => n.id))); record(before); persist(); }
     render();
   }
 
   stage.onpointerdown = (e) => {
+    cancelled = !!op && e.button === 2;
     if (op && !op.drag) { e.preventDefault(); return finish(e.button === 0); }
     if (e.button !== 0) return;
     stage.focus();
     mouse = local(e);
     // 選択中のレイヤーの、手前の部品から調べる
-    const hit = [...layer().nodes].reverse().sort((a, b) => depth(b) - depth(a)).find((n) => contains(stageCorners(layer(), n), mouse));
+    const hit = hitAt(mouse);
     if (hit) {
       if (e.shiftKey) selected = selected.includes(hit.id) ? selected.filter((id) => id !== hit.id) : [...selected, hit.id];
       else if (!selected.includes(hit.id)) selected = [hit.id];
@@ -235,7 +244,8 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
       stage.addEventListener("lostpointercapture", up);
     }
   };
-  const depth = (n: UiNode): number => (n.parent ? 1 + depth(layer().nodes.find((x) => x.id === n.parent)!) : 0);
+  const painted = (parent?: string): UiNode[] => layer().nodes.filter((n) => n.parent === parent).flatMap((n) => [n, ...painted(n.id)]);
+  const hitAt = (p: Point) => painted().reverse().find((n) => contains(stageCorners(layer(), n), p));
   const contains = (poly: Point[], p: Point) => {
     const sides = poly.map((a, i) => { const b = poly[(i + 1) % 4]; return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x); });
     return sides.every((s) => s >= 0) || sides.every((s) => s <= 0);
@@ -245,42 +255,51 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
     if (op && (!op.drag || Math.hypot(mouse.x - op.from.x, mouse.y - op.from.y) > 3 || op.moved)) apply(!e.ctrlKey);
   };
   stage.onpointerup = () => { if (op?.drag) finish(true); };
-  stage.oncontextmenu = () => finish(false);
+  stage.oncontextmenu = (e) => {
+    e.preventDefault();
+    if (op) return finish(false);
+    // キーで操作中の右クリックは、取り消すだけでメニューを出さない
+    if (cancelled) { cancelled = false; return; }
+    mouse = local(e);
+    const hit = hitAt(mouse);
+    if (hit) {
+      if (!selected.includes(hit.id)) selected = [hit.id];
+      render();
+      nodeMenu(e.clientX, e.clientY);
+    } else canvasMenu(e.clientX, e.clientY, mouse);
+  };
 
   // 操作
-  const freeSpot = (n: UiNode) => {
-    const s = o.screen(), target = layer();
-    for (let y = 0; y <= s.height; y += 40) for (let x = 0; x <= s.width; x += 40) for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
-      const moved = { ...n, x: n.x + sx * x, y: n.y + sy * y };
-      const c = n.parent ? containerOf(target, n, s) : s, p = centerOf(moved, c);
-      if (p.x < 0 || p.y < 0 || p.x > c.width || p.y > c.height) continue;
-      if (allowed(target, { ...target, nodes: [...target.nodes, moved] }, s)) return moved;
-    }
-  };
   const uniqueNodeName = (base: string) => {
     const names = new Set(doc.layers.flatMap((l) => l.nodes.map((n) => n.name)));
     let name = base;
     for (let i = 2; names.has(name); i++) name = `${base} ${i}`;
     return name;
   };
-  const insert = (sources: UiNode[]) => {
-    const state = JSON.stringify(doc);
+  /** atを指定すると、そのステージ座標に置く。指定がなければ、同じ位置にあるものから少しずらす */
+  const insert = (sources: UiNode[], at?: Point) => {
+    if (!sources.length) return;
     const ids = new Map(sources.map((n) => [n.id, crypto.randomUUID()]));
     const added: string[] = [];
-    for (const source of sources) {
-      const parent = source.parent && (ids.get(source.parent) ?? (layer().nodes.some((n) => n.id === source.parent) ? source.parent : undefined));
-      let n: UiNode = { ...structuredClone(source), id: ids.get(source.id)!, parent, name: uniqueNodeName(source.name) };
-      // 一緒にコピーした親の中の子は、同じ位置のまま
-      if (!(source.parent && ids.has(source.parent))) {
-        const spot = freeSpot(n);
-        if (!spot) { message = "空いている場所がありません。レイヤーを追加してください"; continue; }
-        n = spot;
-        added.push(n.id);
+    commit(() => {
+      for (const source of sources) {
+        const parent = source.parent && (ids.get(source.parent) ?? (layer().nodes.some((n) => n.id === source.parent) ? source.parent : undefined));
+        const n: UiNode = { ...structuredClone(source), id: ids.get(source.id)!, parent, name: uniqueNodeName(source.name) };
+        // 一緒にコピーした親の中の子は、同じ位置のまま
+        if (!(source.parent && ids.has(source.parent))) {
+          if (at) {
+            const s = o.screen(), base = offset();
+            n.parent = undefined;
+            n.x = Math.round((at.x - base.x) / scale - n.ax * s.width);
+            n.y = Math.round((at.y - base.y) / scale - n.ay * s.height);
+          } else while (layer().nodes.some((x) => x.parent === n.parent && x.ax === n.ax && x.ay === n.ay && x.x === n.x && x.y === n.y)) { n.x += 20; n.y += 20; }
+          added.push(n.id);
+        }
+        layer().nodes.push(n);
       }
-      layer().nodes.push(n);
-    }
-    if (added.length) { record(state); selected = added; message = ""; persist(); }
-    render();
+      selected = added;
+      message = "";
+    });
   };
   const copy = () => {
     const ids = descendants(layer(), new Set(selected));
@@ -302,7 +321,72 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
     // 1個なら親(画面)に、複数なら選択範囲にそろえる
     const min = nodes.length === 1 ? 0 : Math.min(...boxes.map((b) => b.min));
     const max = nodes.length === 1 ? boxes[0].c[size] : Math.max(...boxes.map((b) => b.max));
-    edit(new Map(boxes.map((b) => [b.n.id, { [axis]: Math.round(b.n[axis] + min + (max - min) * at - (b.min + (b.max - b.min) * at)) }])));
+    edit(new Map(boxes.map((b) => [b.n.id, { [axis]: Math.round(b.n[axis] + min + (max - min) * at - (b.min + (b.max - b.min) * at)) }])), true);
+  };
+
+  const duplicate = () => insert(structuredClone(layer().nodes.filter((n) => descendants(layer(), new Set(selected)).has(n.id))));
+  const rename = async (title: string, value: string, set: (name: string) => void) => {
+    const input = h("input", { value, required: true, maxLength: 60 });
+    if (await dialog(title, "決定", h("label", {}, "名前", input)) && input.value.trim() && input.value.trim() !== value) commit(() => set(input.value.trim()));
+  };
+  /** 同じ親を持つ兄弟の中で、重なり順を変える */
+  const reorder = (step: number) => commit(() => {
+    const ids = new Set(selected), nodes = layer().nodes;
+    if (step === Infinity) return raise(layer(), ids);
+    if (step === -Infinity) return raise(layer(), new Set(nodes.filter((n) => !ids.has(n.id)).map((n) => n.id)));
+    const list = step > 0 ? [...nodes].reverse() : [...nodes];
+    for (let i = 1; i < list.length; i++) {
+      if (!ids.has(list[i].id)) continue;
+      let j = i - 1;
+      while (j >= 0 && list[j].parent !== list[i].parent) j--;
+      if (j >= 0 && !ids.has(list[j].id)) [list[i], list[j]] = [list[j], list[i]];
+    }
+    layer().nodes = step > 0 ? list.reverse() : list;
+  });
+  const moveTo = (target: Layer) => commit(() => {
+    const ids = descendants(layer(), new Set(selected));
+    const moving = layer().nodes.filter((n) => ids.has(n.id));
+    layer().nodes = layer().nodes.filter((n) => !ids.has(n.id));
+    // 親を置いていく部品は、画面の直下にする(見た目の位置は親の分ずれる)
+    for (const n of moving) if (n.parent && !ids.has(n.parent)) delete n.parent;
+    target.nodes.push(...moving);
+    layerId = target.id;
+  });
+  const nodeMenu = (x: number, y: number) => {
+    const nodes = chosen(), one = nodes.length === 1 ? nodes[0] : undefined;
+    popup.open(x, y, [
+      ...(one ? [["名前を変更", () => void rename("部品の名前を変更", one.name, (name) => { one.name = uniqueNodeName(name); })] as [string, () => void]] : []),
+      ["複製", duplicate], ["コピー", copy], ["貼り付け", clipboard.length ? () => insert(clipboard) : undefined],
+      ["最前面へ", () => reorder(Infinity)], ["前面へ", () => reorder(1)], ["背面へ", () => reorder(-1)], ["最背面へ", () => reorder(-Infinity)],
+      ...doc.layers.filter((l) => l.id !== layerId).map((l): [string, () => void] => [`「${l.name}」へ移動`, () => moveTo(l)]),
+      ["削除", remove],
+    ]);
+  };
+  const canvasMenu = (x: number, y: number, at: Point) => popup.open(x, y, [
+    ...Object.entries(NODE_TYPES).map(([type, label]): [string, () => void] => [`${label}を追加`, () => insert([newNode(type as NodeType, label)], at)]),
+    ["貼り付け", clipboard.length ? () => insert(clipboard, at) : undefined],
+    ["すべて選択", layer().nodes.length ? () => { selected = layer().nodes.map((n) => n.id); render(); } : undefined],
+  ]);
+  const addLayer = () => commit(() => { const l = newLayer(`レイヤー${doc.layers.length + 1}`); doc.layers.push(l); layerId = l.id; selected = []; });
+  const layerMenu = (l: Layer, x: number, y: number) => {
+    const i = doc.layers.indexOf(l);
+    const swap = (j: number) => () => commit(() => { [doc.layers[i], doc.layers[j]] = [doc.layers[j], doc.layers[i]]; });
+    popup.open(x, y, [
+      ["名前を変更", () => void rename("レイヤーの名前を変更", l.name, (name) => { l.name = name; })],
+      ["手前へ", i < doc.layers.length - 1 ? swap(i + 1) : undefined], ["奥へ", i > 0 ? swap(i - 1) : undefined],
+      [l.hidden ? "開始時に表示する" : "開始時は隠す", () => commit(() => { l.hidden = !l.hidden; })],
+      [l.pause ? "表示中も一時停止しない" : "表示中はゲームを一時停止", () => commit(() => { l.pause = !l.pause; })],
+      ["複製", () => commit(() => {
+        const ids = new Map(l.nodes.map((n) => [n.id, crypto.randomUUID()]));
+        const copyLayer = { ...newLayer(`${l.name} のコピー`), pause: l.pause, hidden: l.hidden, nodes: [] as UiNode[] };
+        for (const n of l.nodes) copyLayer.nodes.push({ ...structuredClone(n), id: ids.get(n.id)!, parent: n.parent && ids.get(n.parent), name: uniqueNodeName(n.name) });
+        doc.layers.splice(i + 1, 0, copyLayer);
+        layerId = copyLayer.id;
+        selected = [];
+      })],
+      ["レイヤーを追加", addLayer],
+      ["削除", doc.layers.length > 1 ? () => commit(() => { doc.layers.splice(i, 1); layerId = doc.layers[Math.max(0, i - 1)].id; selected = []; }) : undefined],
+    ]);
   };
 
   const off = listenAll("keydown", (e) => {
@@ -332,7 +416,7 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
     else if (e.code.startsWith("Arrow") && selected.length) {
       const step = e.shiftKey ? 10 : 1;
       const [dx, dy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.code]!;
-      edit(new Map(movable().map((n) => [n.id, { x: n.x + dx * step, y: n.y + dy * step }])));
+      edit(new Map(movable().map((n) => [n.id, { x: n.x + dx * step, y: n.y + dy * step }])), true);
     } else return;
     e.preventDefault();
   });
@@ -359,15 +443,23 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
         selected = e.shiftKey ? [...new Set([...selected, n.id])] : [n.id];
         render();
       };
+      b.oncontextmenu = (e) => {
+        e.preventDefault();
+        if (l.id !== layerId) { layerId = l.id; selected = []; }
+        if (!selected.includes(n.id)) selected = [n.id];
+        render();
+        nodeMenu(e.clientX, e.clientY);
+      };
       b.ariaPressed = String(selected.includes(n.id));
       return h("li", {}, b, h("ul", { className: "children" }, ...tree(l, n.id)));
     });
     list.replaceChildren(
-      button("＋ レイヤー", () => commit(() => { const l = newLayer(`レイヤー${doc.layers.length + 1}`); doc.layers.push(l); layerId = l.id; selected = []; }), "primary"),
+      button("＋ レイヤー", addLayer, "primary"),
       // 上にあるほど手前
       ...[...doc.layers].reverse().map((l) => {
         const head = button(`${l.hidden ? "🚫 " : ""}${l.pause ? "⏸ " : ""}${l.name}`, () => { layerId = l.id; selected = []; render(); });
         head.className = "ui-layer";
+        head.oncontextmenu = (e) => { e.preventDefault(); layerId = l.id; selected = []; render(); layerMenu(l, e.clientX, e.clientY); };
         head.ariaPressed = String(l.id === layer().id);
         return h("div", {}, head, h("ul", {}, ...tree(l)));
       }));
@@ -448,7 +540,7 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
 
   const status = () => {
     const note = bar.querySelector("[role=status]");
-    if (note) note.textContent = op ? `${{ g: "移動", s: "拡大縮小", r: "回転", resize: "大きさ" }[op.kind]} ${op.axis?.toUpperCase() ?? ""} ${op.typed}(Enter・クリックで確定 / Escで取消)${blocked ? " ※他の部品と重なるため、ここまでです" : ""}` : message;
+    if (note) note.textContent = op ? `${{ g: "移動", s: "拡大縮小", r: "回転", resize: "大きさ" }[op.kind]} ${op.axis?.toUpperCase() ?? ""} ${op.typed}(Enter・クリックで確定 / Escで取消)` : message;
   };
   function renderBar() {
     const add = h("select", { ariaLabel: "部品を追加" }, h("option", { value: "" }, "＋ 部品を追加"), ...Object.entries(NODE_TYPES).map(([value, label]) => h("option", { value }, label)));
@@ -476,6 +568,6 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
     focus: () => stage.focus(),
     show: () => render(),
     hide: () => finish(false),
-    destroy() { off(); observer.disconnect(); element.remove(); },
+    destroy() { off(); popup.dispose(); observer.disconnect(); element.remove(); },
   };
 }

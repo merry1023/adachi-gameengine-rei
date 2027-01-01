@@ -85,33 +85,9 @@ export function cornersOf(n: UiNode, c: Size) {
   });
 }
 
-/** 回転した四角形どうしの重なり(接するだけなら重なりではない) */
-export function overlaps(a: UiNode, b: UiNode, c: Size) {
-  const pa = cornersOf(a, c), pb = cornersOf(b, c);
-  return [pa, pb].every((poly) => [0, 1].every((i) => {
-    const axis = { x: -(poly[i + 1].y - poly[i].y), y: poly[i + 1].x - poly[i].x };
-    const length = Math.hypot(axis.x, axis.y) || 1;
-    const range = (points: { x: number; y: number }[]) => {
-      const d = points.map((p) => (p.x * axis.x + p.y * axis.y) / length);
-      return [Math.min(...d), Math.max(...d)];
-    };
-    const [a0, a1] = range(pa), [b0, b1] = range(pb);
-    return Math.min(a1, b1) - Math.max(a0, b0) > 0.5;
-  }));
-}
-
-/** 同じレイヤーの兄弟と重なっている組 */
-export function collisions(layer: Layer, screen: Size) {
-  const found = new Set<string>();
-  layer.nodes.forEach((a, i) => layer.nodes.slice(i + 1).forEach((b) => {
-    if (a.parent === b.parent && overlaps(a, b, containerOf(layer, a, screen))) found.add(`${a.id} ${b.id}`);
-  }));
-  return found;
-}
-/** 変更で新しい重なりが増えなければtrue(解像度の変更などで元から重なっている部品は動かせる) */
-export function allowed(before: Layer, after: Layer, screen: Size) {
-  const old = collisions(before, screen);
-  return [...collisions(after, screen)].every((pair) => old.has(pair));
+/** 指定した部品を、同じレイヤーの兄弟の中で一番手前にする(選んだ部品どうしの順番は保つ) */
+export function raise(layer: Layer, ids: Set<string>) {
+  layer.nodes = [...layer.nodes.filter((n) => !ids.has(n.id)), ...layer.nodes.filter((n) => ids.has(n.id))];
 }
 
 export function descendants(layer: Layer, ids: Set<string>) {
