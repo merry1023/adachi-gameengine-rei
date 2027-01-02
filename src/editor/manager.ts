@@ -1,6 +1,7 @@
 // オブジェクト一覧の下の管理ウィンドウ(変数・レベル)
 import { convert, VARIABLE_TYPES, type Variable, type VariableType } from "../core/variables";
 import { button, confirmDialog, h } from "./dom";
+import { scriptVariables } from "./scriptvars";
 
 interface Options {
   globals(): Variable[];
@@ -8,6 +9,8 @@ interface Options {
   save(): void;
   report(message: string): void;
   rename(scope: "globals" | "locals", from: string, to: string): Promise<void>;
+  /** 開いているjs・bp・ui */
+  file(): { name: string; kind: string; code?: string } | undefined;
 }
 
 export function createManager(o: Options, levelPane: HTMLElement) {
@@ -55,7 +58,21 @@ export function createManager(o: Options, levelPane: HTMLElement) {
       render();
     }));
   };
+  const used = h("div", { className: "used-vars" });
+  const renderFile = () => {
+    const file = o.file();
+    used.hidden = !file || !["js", "bp", "ui"].includes(file.kind);
+    if (!file || used.hidden) return;
+    const list = scriptVariables(file.kind, file.code ?? "");
+    const LABELS = { globals: "グローバル", locals: "ローカル", file: "ファイル内" };
+    used.replaceChildren(h("h3", {}, `「${file.name}」の変数`), ...(list.length ? list.map((v) => {
+      const known = v.scope === "file" ? undefined : o[v.scope]().find((x) => x.name === v.name);
+      const detail = v.scope === "file" ? "" : known ? `${VARIABLE_TYPES[known.type]} = ${known.value}` : "未登録";
+      return h("div", { className: "used-var" }, h("span", {}, v.name), h("small", {}, [LABELS[v.scope], detail].filter(Boolean).join(" / ")));
+    }) : [h("p", { className: "note" }, "このファイルでは変数を使っていません。")]));
+  };
   const render = () => {
+    renderFile();
     const list = o[scope]();
     rows.replaceChildren(...(list.length ? list.map(row) : [h("p", { className: "note" }, "変数はありません。")]));
   };
@@ -71,7 +88,7 @@ export function createManager(o: Options, levelPane: HTMLElement) {
     o.save();
     render();
   };
-  const variablePane = h("div", {}, scopes, button("変数を追加", add), rows, h("p", { className: "note" }, "名前を変えると、スクリプトとUI内の名前も書き換わります。"));
+  const variablePane = h("div", {}, used, scopes, button("変数を追加", add), rows, h("p", { className: "note" }, "名前を変えると、スクリプトとUI内の名前も書き換わります。"));
 
   const pages: [string, HTMLElement][] = [["変数", variablePane], ["レベル", levelPane]];
   const tabs = h("div", { className: "tabs" });
@@ -81,5 +98,5 @@ export function createManager(o: Options, levelPane: HTMLElement) {
   });
   tabs.append(...pages.map(([label, page]) => button(label, () => open(page))));
   open(variablePane);
-  return { element: h("div", { className: "manager" }, tabs, ...pages.map(([, p]) => p)), render };
+  return { element: h("div", { className: "manager" }, tabs, ...pages.map(([, p]) => p)), render, renderFile };
 }

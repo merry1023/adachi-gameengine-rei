@@ -79,6 +79,7 @@ export function createEditor(project: Project) {
     level.objects = objects;
     history.record();
     persist();
+    manager.renderFile();
   };
   const persist = () => {
     status.textContent = ""; // 前の操作のお知らせを消す
@@ -656,6 +657,7 @@ export function createEditor(project: Project) {
     save: () => save(),
     report: (message) => void report(message),
     rename: (scope, from, to) => renameVariable(scope === "globals" ? "vars" : "local", from, to),
+    file: () => files.find((f) => f.id === current),
   }, levelBar);
   /** スクリプトとUI内の変数名を書き換える。開いているタブは、書き戻されないように先に閉じる */
   async function renameVariable(root: "vars" | "local", from: string, to: string) {
@@ -916,8 +918,9 @@ export function createEditor(project: Project) {
     renderTabs();
     const ui = panels();
     nav.dataset.title = ui ? "レイヤー" : "";
-    nav.classList.toggle("tree", !ui);
-    nav.replaceChildren(...(ui ? [ui.list] : [navTitle, adder, outliner.element, navSplit, manager.element]));
+    ui?.list.classList.add("outliner-pane");
+    nav.replaceChildren(...(ui ? [ui.list] : [navTitle, adder, outliner.element]), navSplit, manager.element);
+    manager.renderFile();
     renderInspector();
     if (id) open.get(id)!.focus();
   };
