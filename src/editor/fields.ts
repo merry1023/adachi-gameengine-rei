@@ -2,7 +2,7 @@
 import { parseValue, type ObjectKind } from "../core/objectkinds";
 import { fontPicker } from "./fontpicker";
 import { mediaType, type ProjectFile } from "../core/files";
-import { ALIGNS, FACES, SHAPE_FACES, type Face, type SceneObject, type Shape, type TextData } from "../core/scene";
+import { ALIGNS, FACES, SHAPE_FACES, type Face, type SceneObject, type Shape, type TextData, TEXT_DEFAULTS } from "../core/scene";
 import { FILE_DRAG } from "./content";
 import { h } from "./dom";
 
@@ -21,9 +21,14 @@ export function textFields(o: SceneObject, patch: Change, redraw: () => void) {
   content.onchange = () => set({ content: content.value });
   const size = h("input", { type: "number", min: "1", max: "500", value: String(t.size) });
   size.onchange = () => (Number.isFinite(size.valueAsNumber) ? set({ size: Math.min(500, Math.max(1, size.valueAsNumber)) }) : redraw());
-  const color = (key: "color" | "background") => {
-    const input = h("input", { type: "color", value: t[key] });
+  const color = (key: "color" | "background" | "outlineColor") => {
+    const input = h("input", { type: "color", value: t[key] ?? TEXT_DEFAULTS.outlineColor });
     input.onchange = () => set({ [key]: input.value });
+    return input;
+  };
+  const amount = (key: "outline" | "lineHeight", min: number, max: number, step: string) => {
+    const input = h("input", { type: "number", min: String(min), max: String(max), step, value: String(t[key] ?? TEXT_DEFAULTS[key]) });
+    input.onchange = () => (Number.isFinite(input.valueAsNumber) ? set({ [key]: Math.min(max, Math.max(min, input.valueAsNumber)) }) : redraw());
     return input;
   };
   const choice = <K extends "align">(key: K, options: Record<string, string>) => {
@@ -39,6 +44,10 @@ export function textFields(o: SceneObject, patch: Change, redraw: () => void) {
     check("背景を表示", t.showBackground, (on) => set({ showBackground: on })),
     h("label", {}, "背景色", color("background")),
     check("太字", t.bold, (on) => set({ bold: on })),
+    check("斜体", !!t.italic, (on) => set({ italic: on })),
+    h("label", {}, "縁取りの太さ", amount("outline", 0, 50, "1")),
+    h("label", {}, "縁取りの色", color("outlineColor")),
+    h("label", {}, "行間", amount("lineHeight", 0.5, 5, "0.1")),
     h("label", {}, "文字揃え", choice("align", ALIGNS)),
     h("div", {}, "フォント", fontPicker(t.font, (font) => set({ font }))),
   ];

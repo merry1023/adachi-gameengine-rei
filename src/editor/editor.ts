@@ -688,6 +688,16 @@ export function createEditor(project: Project) {
     return [h("label", {}, `色(${targets.length}個まとめて)`, input)];
   };
   /** 全部がテキスト、または全部が音のときに、まとめて変えられる項目 */
+  /** 全部に付いているスクリプトを表示し、追加と取り外しを全部に反映する */
+  const sharedScripts = (many: SceneObject[]) => {
+    const ids = new Set(many.map((o) => o.id));
+    const common = (many[0].scripts ?? []).filter((id) => many.every((o) => o.scripts?.includes(id)));
+    return attachBox("共通のスクリプト", common, files, (next) => {
+      const removed = common.filter((id) => !next.includes(id)), added = next.filter((id) => !common.includes(id));
+      commit(objects.map((o) => (ids.has(o.id)
+        ? { ...o, scripts: [...new Set([...(o.scripts ?? []).filter((id) => !removed.includes(id)), ...added])] } : o)));
+    });
+  };
   const typeAll = (many: SceneObject[]) => {
     const ids = new Set(many.map((o) => o.id));
     const each = (change: (o: SceneObject) => Partial<SceneObject>) =>
@@ -724,7 +734,7 @@ export function createEditor(project: Project) {
       const join = button("1つに結合", merge);
       join.disabled = !mergeable();
       return inspector.replaceChildren(h("h3", {}, `${many.length}個を選択中`),
-        h("div", { className: "row" }, button("グループ化", () => setGroup(crypto.randomUUID())), join), craftwork(many), concealBox(many), ...colorAll(many), ...typeAll(many),
+        h("div", { className: "row" }, button("グループ化", () => setGroup(crypto.randomUUID())), join), craftwork(many), concealBox(many), ...colorAll(many), ...typeAll(many), sharedScripts(many),
         h("div", { className: "row" }, ...(copied ? [button("設定を貼り付け", pasteSettings)] : [])), actions);
     }
     const o = many[0];
