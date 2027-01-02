@@ -257,3 +257,15 @@ nav.tree > .manager { height:40%; min-height:80px; overflow:auto; margin-top:0; 
 .editor { user-select:none; }
 .editor input, .editor textarea, .editor .cm-editor, .editor .cm-editor * { user-select:text; }
 body.allow-select .editor, body.allow-select .editor * { user-select:text !important; }
+.error-hint { font-size:12px; opacity:.85; }
+/* はじめてガイド */
+.guide { position:fixed; right:12px; bottom:12px; z-index:900; width:min(300px, calc(100vw - 24px)); padding:10px 12px; background:var(--panel); border:2px solid var(--line); border-radius:8px; box-shadow:0 4px 16px #0005; }
+.guide p { margin:6px 0; }
+.block-code { max-height:40vh; overflow:auto; white-space:pre-wrap; font-size:12px; }
+/* メニューを☰にまとめる */
+.menubar > .menu-all { display:none; }
+.menubar.compact > .menu-all { display:inline-block; }
+.menubar.compact > .menu-top { display:none; }
+/* レベルの一覧(上が先。ドラッグで並べ替え) */
+.level-list { width:100%; margin:0; padding:0; list-style:none; display:grid; gap:2px; }
+.level-list button { width:100%; text-align:left; }

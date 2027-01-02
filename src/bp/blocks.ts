@@ -1,4 +1,5 @@
 // 🐾STAND Engine-零用のブロックと、そのJavaScriptへの変換
+import { OBJECT_KINDS } from "../core/objectkinds";
 import { FONTS } from "../core/scene";
 import { SYNC_HINTS } from "../core/hints";
 import * as Blockly from "blockly/core";
@@ -29,8 +30,14 @@ const xyz = (type: string, head: string, tail: string, unit = "") => ({
   colour: 210, ...statement,
 });
 
+/** game.create で作れる種類 */
+const CREATABLE = [["立方体", "box"], ["球", "sphere"], ["円柱", "cylinder"], ["円錐", "cone"], ["三角錐", "pyramid"], ["平面", "plane"],
+  ...Object.entries(OBJECT_KINDS).map(([id, kind]) => [kind.label, id])];
+/** 増やした種類の設定(同じキーは1つにまとめる) */
+const KIND_PROPS = [...new Map(Object.values(OBJECT_KINDS).flatMap((kind) =>
+  kind.fields.map((f): [string, string[]] => [f.key, [`${kind.label}の${f.label}`, f.key]]))).values()];
 const TEXT_PROPS = [["文字の内容", "text"], ["フォントサイズ", "fontSize"], ["背景色", "background"], ["背景の表示", "showBackground"],
-  ["太字", "bold"], ["文字揃え", "align"], ["フォント", "font"]];
+  ["太字", "bold"], ["斜体", "italic"], ["縁取りの太さ", "outline"], ["縁取りの色", "outlineColor"], ["行間", "lineHeight"], ["文字揃え", "align"], ["フォント", "font"]];
 
 Blockly.common.defineBlocksWithJsonArray([
   event("egm_start", "開始したとき"),
@@ -52,6 +59,7 @@ Blockly.common.defineBlocksWithJsonArray([
   { type: "egm_alert", message0: "アラート %1 を表示して閉じるまで待つ", args0: [value("TEXT")], colour: 45, ...statement },
   { type: "egm_notify", message0: "通知 %1 を送る", args0: [value("TEXT")], colour: 45, ...statement },
   { type: "egm_open_url", message0: "URL %1 を新しいタブで開く", args0: [value("TEXT", "String")], colour: 45, ...statement },
+  { type: "egm_permission_ask", message0: "%1 の許可を求める", args0: [dropdown("KIND", [["通知", "notification"], ["ポップアップ", "popup"], ["全画面表示", "fullscreen"]])], colour: 45, ...statement },
   { type: "egm_permission", message0: "%1 の許可を求める(許可されたら真)", args0: [dropdown("KIND", [["通知", "notification"], ["ポップアップ", "popup"], ["全画面表示", "fullscreen"]])], output: "Boolean", colour: 45 },
   { type: "egm_abe", message0: "阿部寛のホームページを開く", colour: 290, ...statement },
   { type: "egm_fullscreen", message0: "全画面表示にする", colour: 180, ...statement },
@@ -67,15 +75,15 @@ Blockly.common.defineBlocksWithJsonArray([
   { type: "egm_look_at", message0: "%1 を %2 の方に向ける", args0: [target, value("TO")], colour: 210, ...statement },
   { type: "egm_clone", message0: "%1 を複製する", args0: [target], colour: 120, ...statement },
   { type: "egm_cloned", message0: "%1 を複製したもの", args0: [target], output: "Object", colour: 120 },
-  { type: "egm_create", message0: "%1 を X %2 Y %3 Z %4 ㍍⊃ に作る", args0: [dropdown("SHAPE", [["立方体", "box"], ["球", "sphere"], ["円柱", "cylinder"], ["円錐", "cone"], ["三角錐", "pyramid"], ["平面", "plane"]]), value("X", "Number"), value("Y", "Number"), value("Z", "Number")], colour: 120, ...statement },
-  { type: "egm_created", message0: "X %2 Y %3 Z %4 ㍍⊃ に作った %1", args0: [dropdown("SHAPE", [["立方体", "box"], ["球", "sphere"], ["円柱", "cylinder"], ["円錐", "cone"], ["三角錐", "pyramid"], ["平面", "plane"]]), value("X", "Number"), value("Y", "Number"), value("Z", "Number")], output: "Object", inputsInline: true, colour: 120 },
+  { type: "egm_create", message0: "%1 を X %2 Y %3 Z %4 ㍍⊃ に作る", args0: [dropdown("SHAPE", CREATABLE), value("X", "Number"), value("Y", "Number"), value("Z", "Number")], colour: 120, ...statement },
+  { type: "egm_created", message0: "X %2 Y %3 Z %4 ㍍⊃ に作った %1", args0: [dropdown("SHAPE", CREATABLE), value("X", "Number"), value("Y", "Number"), value("Z", "Number")], output: "Object", inputsInline: true, colour: 120 },
   { type: "egm_destroy", message0: "%1 を削除する", args0: [target], colour: 120, ...statement },
   { type: "egm_load_level", message0: "レベル %1 に移動する", args0: [value("NAME", "String")], colour: 45, ...statement },
   { type: "egm_reload_level", message0: "今のレベルをやり直す", colour: 45, ...statement },
   { type: "egm_next_level", message0: "次のレベルに移動する", colour: 45, ...statement },
   { type: "egm_visible", message0: "%1 を %2", args0: [target, dropdown("ON", [["表示する", "true"], ["隠す", "false"]])], colour: 210, ...statement },
-  { type: "egm_set_prop", message0: "%1 の %2 を %3 にする", args0: [target, dropdown("PROP", [["名前", "name"], ["色", "color"], ["視野角", "fov"], ["平行投影", "ortho"], ["映る縦の長さ", "size"], ["ミュート", "muted"], ["距離で音量を変える", "falloff"], ...TEXT_PROPS]), value("VALUE")], colour: 210, ...statement },
-  { type: "egm_get_prop", message0: "%1 の %2", args0: [target, dropdown("PROP", [...[["名前", "name"], ["色", "color"], ["視野角", "fov"], ["平行投影", "ortho"], ["映る縦の長さ", "size"], ["ミュート", "muted"], ["距離で音量を変える", "falloff"], ...TEXT_PROPS], ["カメラ番号", "cameraNo"]])], output: null, inputsInline: true, colour: 210 },
+  { type: "egm_set_prop", message0: "%1 の %2 を %3 にする", args0: [target, dropdown("PROP", [["名前", "name"], ["色", "color"], ["視野角", "fov"], ["平行投影", "ortho"], ["映る縦の長さ", "size"], ["ミュート", "muted"], ["距離で音量を変える", "falloff"], ...TEXT_PROPS, ...KIND_PROPS]), value("VALUE")], colour: 210, ...statement },
+  { type: "egm_get_prop", message0: "%1 の %2", args0: [target, dropdown("PROP", [...[["名前", "name"], ["色", "color"], ["視野角", "fov"], ["平行投影", "ortho"], ["映る縦の長さ", "size"], ["ミュート", "muted"], ["距離で音量を変える", "falloff"], ...TEXT_PROPS, ...KIND_PROPS], ["カメラ番号", "cameraNo"]])], output: null, inputsInline: true, colour: 210 },
   { type: "egm_use_camera", message0: "カメラを %1 に切り替える", args0: [value("CAMERA")], colour: 210, ...statement },
   { type: "egm_current_camera", message0: "使用中のカメラ", output: "Object", colour: 210 },
   { type: "egm_set_shared", message0: "ゲーム変数 %1 を %2 にする", args0: [value("NAME", "String"), value("VALUE")], colour: 310, ...statement },
@@ -108,6 +116,7 @@ gen.forBlock["egm_counter_reset"] = (b) => `game.counter.reset(${name(b)});\n`;
 gen.forBlock["egm_alert"] = (b) => `await game.alert(${arg(b, "TEXT", "''")});\nloops = 0;\n`;
 gen.forBlock["egm_notify"] = (b) => `game.notify(${arg(b, "TEXT", "''")});\n`;
 gen.forBlock["egm_open_url"] = (b) => `game.openUrl(${arg(b, "TEXT", "''")});\n`;
+gen.forBlock["egm_permission_ask"] = (b) => `await game.requestPermission('${b.getFieldValue("KIND")}');\nloops = 0;\n`;
 gen.forBlock["egm_permission"] = (b) => [`(await game.requestPermission('${b.getFieldValue("KIND")}'))`, Order.ATOMIC];
 gen.forBlock["egm_abe"] = () => "game.abeHiroshi();\n";
 gen.forBlock["egm_fullscreen"] = () => "game.screen.fullscreen();\n";
@@ -286,3 +295,25 @@ for (const type of LOOPS) {
     this.moveInputBefore("AGAIN_ROW", "DO");
   };
 }
+
+// コメント。メモを書くだけで、何も実行しない
+Blockly.common.defineBlocksWithJsonArray([
+  { type: "egm_comment", message0: "// %1", args0: [{ type: "field_input", name: "TEXT", text: "コメント" }], colour: "#6b7280", ...statement },
+]);
+gen.forBlock["egm_comment"] = (b) => `// ${String(b.getFieldValue("TEXT")).replace(/[\r\n\u2028\u2029]+/g, " ")}\n`;
+
+// 押されたキーの取得と、名前での指定
+Blockly.common.defineBlocksWithJsonArray([
+  { type: "egm_key_last", message0: "今押されたキー", output: "String", colour: 180 },
+  { type: "egm_key_named", message0: "%1 という名前のキー %2", args0: [value("NAME", "String"), dropdown("EDGE", [["が押されている", "isDown"], ["を押した瞬間", "isPressed"], ["を離した瞬間", "isReleased"]])], output: "Boolean", colour: 180, inputsInline: true },
+]);
+gen.forBlock["egm_key_last"] = () => ["game.input.lastPressed()", Order.FUNCTION_CALL];
+gen.forBlock["egm_key_named"] = (b) => [`game.input.${b.getFieldValue("EDGE")}(String(${arg(b, "NAME", "''")}))`, Order.FUNCTION_CALL];
+
+// 引数: キーやボタンの名前を値として選ぶ
+Blockly.common.defineBlocksWithJsonArray([
+  { type: "egm_key_name", message0: "キー %1", args0: [dropdown("KEY", KEYS)], output: "String", colour: 180 },
+  { type: "egm_button_name", message0: "マウスの %1 ボタン", args0: [dropdown("BUTTON", [["左", "Mouse0"], ["中央", "Mouse1"], ["右", "Mouse2"]])], output: "String", colour: 180 },
+]);
+gen.forBlock["egm_key_name"] = (b) => [`'${b.getFieldValue("KEY")}'`, Order.ATOMIC];
+gen.forBlock["egm_button_name"] = (b) => [`'${b.getFieldValue("BUTTON")}'`, Order.ATOMIC];

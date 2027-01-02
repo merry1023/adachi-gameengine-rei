@@ -5,7 +5,7 @@ import * as Blockly from "blockly/core";
 import type { ProjectFile } from "../core/files";
 import { parseStruct, structName } from "../core/struct";
 
-export interface Assets { structs: ProjectFile[]; sounds: string[]; media: string[] }
+export interface Assets { structs: ProjectFile[]; sounds: string[]; media: string[]; objects: string[]; levels: string[] }
 
 type State = Blockly.serialization.blocks.State;
 export type Entry =
@@ -99,13 +99,18 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
       item("毎フレーム", "egm_update"),
       item("前のフレームからの秒数", "egm_dt")),
     folder("入力",
-      folder("キーボード", item("キーが押されている", "egm_key"), item("キーを押した・離した瞬間", "egm_key_edge")),
+      folder("キーボード", item("キーが押されている", "egm_key"), item("キーを押した・離した瞬間", "egm_key_edge"),
+      item("今押されたキー", "egm_key_last")),
+      folder("引数(キー・ボタンの指定)",
+        item("引数で指定したキーが押されている", "egm_key_named", { inputs: { NAME: { shadow: { type: "egm_key_name" } } } }),
+        item("キーの名前", "egm_key_name"), item("マウスボタンの名前", "egm_button_name"), item("今押されたキー", "egm_key_last")),
       folder("マウス", item("ボタン", "egm_mouse_button"), item("位置・移動量・ホイール", "egm_mouse")),
       folder("画面", item("画面の幅・高さ", "egm_screen"), item("全画面表示にする", "egm_fullscreen"))),
     folder("オブジェクト",
       folder("対象",
         item("このオブジェクト", "egm_self"),
-        item("名前で探す", "egm_find", { inputs: { NAME: str("立方体") } })),
+        item("名前で探す", "egm_find", { inputs: { NAME: str("立方体") } }),
+        folder("今のレベルのオブジェクトから選ぶ", ...assets.objects.map((n) => item(n, "egm_find", { inputs: { NAME: str(n) } })))),
       folder("動かす",
         folder("移動", xyz("移動する", "egm_move"), xyz("白井ブロック(位置を決める)", "egm_set_position")),
         folder("回転",
@@ -135,11 +140,16 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
         prop("背景色を決める", "background", { shadow: { type: "egm_color", fields: { COLOR: "#000000" } } }),
         prop("背景の表示を切り替える", "showBackground", { shadow: { type: "logic_boolean" } }),
         prop("太字を切り替える", "bold", { shadow: { type: "logic_boolean" } }),
+        prop("斜体を切り替える", "italic", { shadow: { type: "logic_boolean" } }),
+        prop("縁取りの太さを決める", "outline", num(4)),
+        prop("縁取りの色を決める", "outlineColor", { shadow: { type: "egm_color", fields: { COLOR: "#000000" } } }),
+        prop("行間を決める", "lineHeight", num(1.3)),
         item("文字揃え", "egm_text_align", { inputs: { T: me }, fields: { VALUE: "center" } }),
         item("フォント", "egm_text_font", { inputs: { T: me } }),
         item("テキストの内容などを調べる", "egm_get_prop", { fields: { PROP: "text" }, inputs: { T: me } }))),
     folder("レベル",
       item("名前を指定して移動", "egm_load_level", { inputs: { NAME: str("レベル2") } }),
+      folder("レベルを選んで移動", ...assets.levels.map((n) => item(n, "egm_load_level", { inputs: { NAME: str(n) } }))),
       item("今のレベルをやり直す", "egm_reload_level"),
       item("次のレベルに移動", "egm_next_level")),
     folder("生成",
@@ -148,6 +158,7 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
       item("基本図形を作る", "egm_create", { inputs: { X: num(0), Y: num(1), Z: num(0) } }),
       item("作った基本図形(値)", "egm_created", { inputs: { X: num(0), Y: num(1), Z: num(0) } }),
       item("削除する", "egm_destroy", { inputs: { T: me } })),
+    item("コメント(メモ書き)", "egm_comment"),
     { label: "画像・動画", children: media },
     { label: "音", children: audio },
     { label: "構造体・一方通行(アクセラレータ)", children: structs },
@@ -222,7 +233,8 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
     folder("通知・URL・権限", item("アラートを表示", "egm_alert", { inputs: { TEXT: str("こんにちは") } }),
       item("通知を送る", "egm_notify", { inputs: { TEXT: str("こんにちは") } }),
       item("URLを開く", "egm_open_url", { inputs: { TEXT: str("https://example.com") } }),
-      item("許可を求める", "egm_permission")),
+      item("許可を求める", "egm_permission_ask"),
+      item("許可を求めた結果(条件に使う)", "egm_permission")),
     folder("ログ", item("ログを出す。", "egm_log", { inputs: { TEXT: str(randomGreeting()) } }),
       item("ログ米を流す。", "egm_flow_log", { inputs: { TEXT: str("草") } })),
   ];

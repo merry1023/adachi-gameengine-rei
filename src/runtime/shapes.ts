@@ -1,3 +1,4 @@
+import { kindOf } from "../core/objectkinds";
 import * as THREE from "three";
 import { clone as cloneModel } from "three/addons/utils/SkeletonUtils.js";
 import type { ProjectFile } from "../core/files";
@@ -221,6 +222,18 @@ export function releaseModels(objects: SceneObject[]) {
 
 /** 位置・回転・拡大率は変えずに、見た目だけを反映する(スクリプトからの変更にも使う) */
 export function applyAppearance(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile[], editor = false) {
+  const kind = kindOf(o.type);
+  if (kind) { // 増やした種類は、定義のbuildで見た目を作る
+    const key = JSON.stringify([o.type, o.data, o.color]);
+    if (mesh.userData.key === key) return;
+    mesh.userData.key = key;
+    const made = kind.build(o.data!, o.color);
+    mesh.geometry.dispose();
+    disposeMaterial(mesh.material);
+    mesh.geometry = made.geometry;
+    mesh.material = made.material;
+    return;
+  }
   const image = o.type === "image" ? files.find((f) => f.id === o.asset)?.data : undefined;
   const model = o.type === "model" ? files.find((f) => f.id === o.asset) : undefined;
   const faces = faceAssets(o, files);

@@ -1,7 +1,8 @@
+import { kindOf } from "../core/objectkinds";
 import { initialValues, type Variable } from "../core/variables";
 import { loadFonts } from "../core/fonts";
 import { showLoading } from "./loading";
-import { createObject, nextCameraNo, SHAPES, type Shape } from "../core/scene";
+import { createObject, createKindObject, nextCameraNo, SHAPES, type Shape } from "../core/scene";
 // サンドボックスiframe内で動くゲーム本体(書き出しでも使う予定)
 import { createInput } from "./input";
 import * as THREE from "three";
@@ -253,9 +254,11 @@ async function run(data: GameData) {
       return copy;
     },
     /** 基本図形を作る */
-    create(shape: Shape, x = 0, y = 0, z = 0) {
-      if (!Object.hasOwn(SHAPES, shape)) throw new Error(`図形「${shape}」はありません`);
-      return add({ ...createObject(shape), position: [Number(x), Number(y), Number(z)] }, scene);
+    create(shape: Shape | (string & {}), x = 0, y = 0, z = 0) {
+      const made = kindOf(shape) ? createKindObject(shape)
+        : Object.hasOwn(SHAPES, shape) ? createObject(shape as Shape) : undefined;
+      if (!made) throw new Error(`図形「${shape}」はありません`);
+      return add({ ...made, position: [Number(x), Number(y), Number(z)] }, scene);
     },
     destroy(obj: THREE.Object3D) {
       if (!obj) throw new Error("対象のオブジェクトがありません");

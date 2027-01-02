@@ -1,13 +1,14 @@
 import { lodSettings, type LodSettings, type MeshLod } from "../core/lod";
+import { kindOf, OBJECT_KINDS } from "../core/objectkinds";
 import { renameInBp, renameInJs, renameInUi } from "../core/rename";
 import { createOutliner } from "./outliner";
 import { showStash } from "./stash";
 import { effectSettings, timeFx } from "./timefx";
 import { createManager } from "./manager";
 import { showFavorites } from "./favorites";
-import { createCamera, createObject, createText, nextCameraNo, isSceneObject, isShape, SHAPES, type SceneObject, type Shape, type Vec3 } from "../core/scene";
+import { createCamera, createObject, createText, createKindObject, nextCameraNo, isSceneObject, isShape, SHAPES, type SceneObject, type Shape, type Vec3 } from "../core/scene";
 import { ancestors, canBeMaster, cleanMasters, generation, setMaster, withMaids } from "../core/hierarchy";
-import { faceFields, textFields } from "./fields";
+import { faceFields, textFields, kindFields } from "./fields";
 import { showAssetCheck, showUsage, type AssetContext } from "./assets";
 import { applySettings } from "./pastesettings";
 import { references, replaceAsset } from "../core/refs";
@@ -15,7 +16,9 @@ import type { Project } from "../core/project";
 import { saveProject } from "../core/storage";
 import { attachBox } from "./attach";
 import { createCodeView } from "./code";
-import { createMenubar, type MenuItem } from "./menubar";
+import { createMenubar, setCompact, type MenuItem } from "./menubar";
+import { shortcutLabel, shortcutOf, shortcutSettings } from "./shortcuts";
+import { guideSeen, startGuide, type GuideStep } from "./guide";
 import { updateProjectSettings } from "./settings";
 import { codeStyleSettings } from "./codestyle";
 import { restoreDialog } from "./restore";
@@ -29,6 +32,7 @@ import { activeDocument, allDocuments, closeWindow, listenAll, openWindow } from
 import { structName } from "../core/struct";
 import { uiName } from "../core/ui";
 import { createUiView } from "./uiview";
+import { workspaceItems, type Layout } from "./workspaces";
 import { mediaType, uniqueName, type ProjectFile } from "../core/files";
 import { createSounds, mergeObjects } from "../runtime/shapes";
 import type { AudioInfo } from "../runtime/audio";
@@ -167,6 +171,10 @@ export function createEditor(project: Project) {
   };
   const addCamera = () => {
     const o = createCamera(nextCameraNo(objects));
+    commit([...objects, o], [o.id]);
+  };
+  const addKind = (type: string) => {
+    const o = numbered(createKindObject(type));
     commit([...objects, o], [o.id]);
   };
   const addText = () => {
@@ -447,8 +455,9 @@ export function createEditor(project: Project) {
   });
 
   const adder = h("select", { ariaLabel: "オブジェクトを追加" }, h("option", { value: "" }, "＋ 追加"), h("option", { value: "camera" }, "カメラ"), h("option", { value: "text" }, "テキスト"),
+    ...Object.entries(OBJECT_KINDS).map(([id, kind]) => h("option", { value: `kind:${id}` }, kind.label)),
     ...Object.entries(SHAPES).map(([value, label]) => h("option", { value }, label)));
-  adder.onchange = () => { if (adder.value === "camera") addCamera(); else if (adder.value === "text") addText(); else add(adder.value as Shape); adder.value = ""; };
+  adder.onchange = () => { if (adder.value === "camera") addCamera(); else if (adder.value === "text") addText(); else if (adder.value.startsWith("kind:")) addKind(adder.value.slice(5)); else add(adder.value as Shape); adder.value = ""; };
 
   /** 付けてあるbpをjsに変換する。失敗した場合は、再生画面のログにエラーを出す */
   const setUi = (key: "level" | "global", ids: string[]) => {
@@ -475,6 +484,7 @@ export function createEditor(project: Project) {
   const startPlay = async (fromStart = false, showLog = false, fullscreen = false, size = project.screen) => {
     if (starting) return;
     stopPlay?.();
+    playedInGuide = true;
     const win = openPlayWindow();
     if (!win) {
       const note = h("p", {}, "ブラウザのアドレスバーで、このサイトのポップアップを「常に許可」にしてください。");
@@ -544,7 +554,7 @@ export function createEditor(project: Project) {
   };
 
   // レベル欄(追加・名前・順番・削除)。順番は「次のレベル」の順
-  const levelSelect = h("select", { ariaLabel: "レベル" });
+  const levelList = h("ul", { className: "level-list", ariaLabel: "レベル" });
   const openLevel = (next: typeof level) => {
     if (viewport.editing) viewport.stopEdit();
     level = next;
@@ -553,7 +563,24 @@ export function createEditor(project: Project) {
     past.length = future.length = 0; // 元に戻すはレベルごと
     render();
   };
-  levelSelect.onchange = () => openLevel(project.levels.find((l) => l.id === levelSelect.value)!);
+  const renderLevels = () => levelList.replaceChildren(...project.levels.map((l) => {
+    const b = button(`${l.id === project.startLevelId ? "▶ " : ""}${l.name}`, () => { if (l !== level) openLevel(l); }, l === level ? "primary" : "");
+    b.title = "クリックで開く・ドラッグで並べ替え";
+    b.draggable = true;
+    b.ondragstart = (e) => e.dataTransfer!.setData("application/x-egm-level", l.id);
+    b.ondragover = (e) => e.dataTransfer?.types.includes("application/x-egm-level") && e.preventDefault();
+    b.ondrop = (e) => {
+      const moved = project.levels.find((x) => x.id === e.dataTransfer?.getData("application/x-egm-level"));
+      if (!moved || moved === l) return;
+      e.preventDefault();
+      const to = project.levels.indexOf(l);
+      project.levels.splice(project.levels.indexOf(moved), 1);
+      project.levels.splice(to, 0, moved);
+      save();
+      render();
+    };
+    return h("li", {}, b);
+  }));
   const askName = async (title: string, value: string) => {
     const input = h("input", { required: true, maxLength: 40, value });
     if (!(await dialog(title, "決定", h("label", {}, "レベル名", input)))) return;
@@ -598,7 +625,7 @@ export function createEditor(project: Project) {
     openLevel(project.levels[0]);
     save();
   };
-  const levelBar = h("div", { className: "toolbar" }, levelSelect, button("追加", () => void addLevel()), button("名前", () => void renameLevel()),
+  const levelBar = h("div", { className: "toolbar" }, levelList, button("追加", () => void addLevel()), button("名前", () => void renameLevel()),
     button("↑", () => moveLevel(-1)), button("↓", () => moveLevel(1)), button("削除", () => void removeLevel()));
   const manager = createManager({
     globals: () => (project.variables ??= []),
@@ -629,11 +656,6 @@ export function createEditor(project: Project) {
     }
     if (skipped.length) report(`別のレベルでも使うため書き換えていません: ${skipped.join("、")}`);
   }
-  const renderLevels = () => {
-    levelSelect.replaceChildren(...project.levels.map((l) => h("option", { value: l.id }, l.name)));
-    levelSelect.value = level.id;
-  };
-
   let overlayId = "", gameView = false;
   const applyOverlay = () => {
     const file = files.find((f) => f.id === overlayId && f.kind === "ui");
@@ -684,6 +706,46 @@ export function createEditor(project: Project) {
       field("distances", 0, "中距離になる距離(㍍)"), field("ratios", 0, "中距離のポリゴン(%)"),
       field("distances", 1, "遠距離になる距離(㍍)"), field("ratios", 1, "遠距離のポリゴン(%)"));
   }
+  /** 選択中の色を持つオブジェクトを、まとめて同じ色にする */
+  const colorAll = (many: SceneObject[]) => {
+    const targets = many.filter((o) => o.type !== "sound" && !o.camera);
+    if (!targets.length) return [];
+    const ids = new Set(targets.map((o) => o.id));
+    const input = h("input", { type: "color", value: targets[0].text?.color ?? targets[0].color });
+    input.onchange = () => commit(objects.map((o) => (!ids.has(o.id) ? o
+      : o.text ? { ...o, text: { ...o.text, color: input.value } } // テキストは文字色を変える
+      : { ...o, color: input.value, ...(o.geometry?.c && { geometry: { v: o.geometry.v, f: o.geometry.f } }) })));
+    return [h("label", {}, `色(${targets.length}個まとめて)`, input)];
+  };
+  /** 全部がテキスト、または全部が音のときに、まとめて変えられる項目 */
+  /** 全部に付いているスクリプトを表示し、追加と取り外しを全部に反映する */
+  const sharedScripts = (many: SceneObject[]) => {
+    const ids = new Set(many.map((o) => o.id));
+    const common = (many[0].scripts ?? []).filter((id) => many.every((o) => o.scripts?.includes(id)));
+    return attachBox("共通のスクリプト", common, files, (next) => {
+      const removed = common.filter((id) => !next.includes(id)), added = next.filter((id) => !common.includes(id));
+      commit(objects.map((o) => (ids.has(o.id)
+        ? { ...o, scripts: [...new Set([...(o.scripts ?? []).filter((id) => !removed.includes(id)), ...added])] } : o)));
+    });
+  };
+  const typeAll = (many: SceneObject[]) => {
+    const ids = new Set(many.map((o) => o.id));
+    const each = (change: (o: SceneObject) => Partial<SceneObject>) =>
+      commit(objects.map((o) => (ids.has(o.id) ? { ...o, ...change(o) } : o)));
+    if (many.every((o) => o.text)) {
+      const size = h("input", { type: "number", min: "1", max: "500", placeholder: String(many[0].text!.size) });
+      size.onchange = () => {
+        if (Number.isFinite(size.valueAsNumber)) each((o) => ({ text: { ...o.text!, size: Math.min(500, Math.max(1, size.valueAsNumber)) } }));
+      };
+      return [h("label", {}, "フォントサイズ(まとめて)", size)];
+    }
+    if (!many.every((o) => o.type === "sound")) return [];
+    return ([["muted", "ミュート"], ["falloff", "距離減衰"]] as const).map(([key, label]) => {
+      const box = h("input", { type: "checkbox", checked: many.every((o) => o[key]) });
+      box.onchange = () => each(() => ({ [key]: box.checked }));
+      return h("label", { className: "check" }, box, label);
+    });
+  };
   function renderInspector() {
     const ui = panels();
     if (ui) return inspector.replaceChildren(ui.props);
@@ -703,7 +765,7 @@ export function createEditor(project: Project) {
       const join = button("1つに結合", merge);
       join.disabled = !mergeable();
       return inspector.replaceChildren(h("h3", {}, `${many.length}個を選択中`),
-        h("div", { className: "row" }, button("グループ化", () => setGroup(crypto.randomUUID())), join), craftwork(many), concealBox(many),
+        h("div", { className: "row" }, button("グループ化", () => setGroup(crypto.randomUUID())), join), craftwork(many), concealBox(many), ...colorAll(many), ...typeAll(many), sharedScripts(many),
         h("div", { className: "row" }, ...(copied ? [button("設定を貼り付け", pasteSettings)] : [])), actions);
     }
     const o = many[0];
@@ -744,6 +806,8 @@ export function createEditor(project: Project) {
       ...(o.camera ? [vector("position", "位置"), vector("rotation", "回転(度)"), ...lensFields(o.camera)]
         : o.type === "sound" ? [vector("position", "位置"), h("label", { className: "check" }, muted, "ミュート"),
         h("label", { className: "check" }, h("input", { type: "checkbox", checked: !!o.falloff, onchange: toggleFalloff }), "距離減衰")]
+        : kindOf(o.type) ? [...kindFields(o, kindOf(o.type)!, (change) => patch(o.id, change), render), vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率"),
+          h("label", {}, "色", color), palette(color, o)]
         : o.type === "text" ? [...textFields(o, (change) => patch(o.id, change), render), vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率")]
         : [vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率"), h("label", {}, "色", color), palette(color, o),
           ...(o.type === "model" ? [h("label", { className: "check" },
@@ -907,6 +971,8 @@ export function createEditor(project: Project) {
         structs: files.filter((x) => x.kind === "struct"),
         sounds: files.filter((x) => mediaType(x) === "audio").map((x) => x.name),
         media: files.filter((x) => mediaType(x) === "image" || mediaType(x) === "video").map((x) => x.name),
+        objects: [...new Set(objects.map((x) => x.name))],
+        levels: project.levels.map((x) => x.name),
       }), () => files);
       if (wanted) inner.reveal?.(wanted);
     }).catch(() => element.replaceChildren(h("p", { className: "note" }, "読み込めませんでした。ページを再読み込みしてください。")));
@@ -1003,7 +1069,8 @@ export function createEditor(project: Project) {
     show(f.id);
   };
   const abort = new AbortController();
-  const TYPE_NAMES: Record<string, string> = { ...SHAPES, mesh: "結合した図形", image: "画像", sound: "音", model: "3Dモデル", camera: "カメラ", text: "テキスト" };
+  const TYPE_NAMES: Record<string, string> = { ...SHAPES, mesh: "結合した図形", image: "画像", sound: "音", model: "3Dモデル", camera: "カメラ", text: "テキスト",
+    ...Object.fromEntries(Object.entries(OBJECT_KINDS).map(([id, kind]) => [id, kind.label])) };
   const commands = (): [string, () => void][] => [
     ...menus.flatMap(([title, items]) => items().flatMap(([label, run]): [string, () => void][] =>
       run && run !== search ? [[`${title} > ${label}`, run]] : [])),
@@ -1011,6 +1078,7 @@ export function createEditor(project: Project) {
     ...Object.entries(SHAPES).map(([type, label]): [string, () => void] => [`追加 > ${label}`, () => { show(); add(type as Shape); }]),
     ["追加 > カメラ", () => { show(); addCamera(); }],
     ["追加 > テキスト", () => { show(); addText(); }],
+    ...Object.entries(OBJECT_KINDS).map(([id, kind]): [string, () => void] => [`追加 > ${kind.label}`, () => { show(); addKind(id); }]),
     ["レベル > 追加", () => void addLevel()],
     ...project.levels.filter((l) => l !== level).map((l): [string, () => void] => [`レベル > 「${l.name}」を開く`, () => { openLevel(l); show(); }]),
     ...(selected.length ? [["選択中を一時的に非表示", () => conceal(selected, true)], ["選択中の設定をコピー", copySettings]] as [string, () => void][] : []),
@@ -1023,7 +1091,7 @@ export function createEditor(project: Project) {
   ]);
   // 入力中やコードエディタ内でも開けるように、先に受け取る
   listenAll("keydown", (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.code !== "KeyP") return;
+    if (shortcutOf(e) !== "search") return;
     e.preventDefault(); // ブラウザの印刷を出さない
     if (!(e.target as HTMLElement).ownerDocument.querySelector("dialog[open]")) search();
   }, { capture: true, signal: abort.signal });
@@ -1032,15 +1100,14 @@ export function createEditor(project: Project) {
     // ファイルのタブを開いているウィンドウでは、オブジェクトを操作しない
     if ((current && (e.view === window || !detached.has("scene"))) || t.closest(".cm-editor")) return;
     if (t.matches("input, textarea, select") || t.ownerDocument.querySelector("dialog[open]")) return;
-    const mod = e.ctrlKey || e.metaKey;
+    const action = shortcutOf(e);
     // ポリゴン編集中はオブジェクトの複製・削除をしない
-    if (viewport.editing && (e.code === "Delete" || e.code === "Backspace" || (mod && e.code === "KeyD"))) return e.preventDefault();
-    if (mod && e.code === "KeyZ") travel(e.shiftKey ? future : past, e.shiftKey ? past : future);
-    else if (mod && e.code === "KeyY") travel(future, past);
-    else if (mod && e.code === "KeyD") duplicate();
-    else if (mod && e.code === "KeyA" && !viewport.editing) select(objects.map((o) => o.id).filter(pickable));
-    else if (mod) return;
-    else if (e.code === "Delete" || e.code === "Backspace") remove();
+    if (viewport.editing && (action === "delete" || action === "duplicate")) return e.preventDefault();
+    if (action === "undo") travel(past, future);
+    else if (action === "redo") travel(future, past);
+    else if (action === "duplicate") duplicate();
+    else if (action === "selectAll" && !viewport.editing) select(objects.map((o) => o.id).filter(pickable));
+    else if (action === "delete") remove();
     else return;
     e.preventDefault();
   }, { signal: abort.signal });
@@ -1089,6 +1156,24 @@ export function createEditor(project: Project) {
   const windowItem = (key: PanelKey): [string, () => void] =>
     detached.has(key) ? [`${PANELS[key]}を元に戻す`, () => dock(key)] : [`${PANELS[key]}を別ウィンドウに`, () => detach(key)];
 
+  const showGuide = () => {
+    let count = 0, places = "", scripts = 0;
+    const where = () => JSON.stringify(objects.map((o) => o.position));
+    const scriptCount = () => files.filter((f) => f.kind === "js" || f.kind === "bp").length;
+    const steps: GuideStep[] = [
+      { title: "オブジェクトを置く", text: "左の「＋ 追加」から、好きな図形を1つ追加してください。",
+        begin: () => (count = objects.length), done: () => objects.length > count },
+      { title: "動かす", text: "3Dビューでオブジェクトを選び、矢印のハンドルをドラッグして動かしてください。",
+        begin: () => (places = where()), done: () => where() !== places },
+      { title: "処理を作る", text: "下の「コンテンツ」の＋から、js か bp のファイルを作ってください。",
+        begin: () => (scripts = scriptCount()), done: () => scriptCount() > scripts },
+      { title: "再生する", text: "右上の「▶ 再生」を押して、ゲームを動かしてください。", done: () => playedInGuide },
+    ];
+    playedInGuide = false;
+    startGuide(steps, abort.signal);
+  };
+  let playedInGuide = false;
+
   const help = () => dialog("操作一覧", "閉じる", ...[
     "1: カメラ操作 / 2: オブジェクト操作",
     "ドラッグで四角選択 / Shift+クリックで複数選択 / 右クリックでメニュー",
@@ -1096,8 +1181,8 @@ export function createEditor(project: Project) {
     "G 移動 / R 回転 / S 拡大縮小 → X・Y・Zで軸(Yが上) → 数値(-可)",
     "クリック・Enterで確定 / Esc・右クリックで取消",
     "カメラ: ホイール押し込みドラッグで回転、Shift併用で移動",
-    "Ctrl+P 検索・コマンド(名前や種類で絞り込み)",
-    "Ctrl+Z MANDAM / Ctrl+Y キング・クリムゾン / Ctrl+D 複製 / Delete 削除",
+    `${shortcutLabel("search")} 検索・コマンド(名前や種類で絞り込み)`,
+    `${shortcutLabel("undo")} MANDAM / ${shortcutLabel("redo")} キング・クリムゾン / ${shortcutLabel("duplicate")} 複製 / ${shortcutLabel("delete")} 削除`,
   ].map((t) => h("p", {}, t)));
   const displaySettings = async () => {
     const view = h("select", {}, h("option", { value: "below" }, "アイコンの下に名前"),
@@ -1116,9 +1201,22 @@ export function createEditor(project: Project) {
       box.click();
     }
   };
+  const currentLayout = (): Layout => ({
+    hidden: { nav: !!nav.hidden, aside: !!inspector.hidden, content: !!content.element.hidden },
+    swap: element.classList.contains("swap"), sizes: splitters.get(),
+  });
+  const applyLayout = (layout: Layout) => {
+    dockAll(); // 別ウィンドウのパネルは戻してから並べる
+    for (const [key, panel] of [["nav", nav], ["aside", inspector], ["content", content.element]] as const) {
+      panel.hidden = !!layout.hidden[key];
+      element.classList.toggle(`no-${key}`, panel.hidden);
+    }
+    element.classList.toggle("swap", !!layout.swap);
+    splitters.set(layout.sizes);
+  };
   const menus: Parameters<typeof createMenubar>[0] = [
     ["ファイル", () => [["ホームへ戻る", () => { location.hash = ""; }]]],
-    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索・コマンド(Ctrl+P)", search], ["アセットの確認(未使用・参照切れ)", inspectAssets], ["お気に入り", favorites], ["一時退避スペース", stashSpace], ["非表示をすべて解除", concealed.size ? revealAll : undefined], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["MANDAM", () => travel(past, future)], ["キング・クリムゾン", () => travel(future, past)], ["操作履歴", history],
+    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索・コマンド", search], ["アセットの確認(未使用・参照切れ)", inspectAssets], ["お気に入り", favorites], ["一時退避スペース", stashSpace], ["非表示をすべて解除", concealed.size ? revealAll : undefined], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["MANDAM", () => travel(past, future)], ["キング・クリムゾン", () => travel(future, past)], ["操作履歴", history],
       ["複製", selected.length && !viewport.editing ? duplicate : undefined], ["削除", selected.length && !viewport.editing ? remove : undefined]]],
     ["常識改変", () => [["常識改変を開く", async () => { if (await updateProjectSettings(project)) { document.querySelector("h1")!.textContent = project.name; backup(); } }]]],
     ["UI", () => [["新しいUIファイル", () => { content.element.hidden = false; element.classList.remove("no-content"); content.createUi(); }]]],
@@ -1126,8 +1224,10 @@ export function createEditor(project: Project) {
       shown("コンテンツ", content.element, "content"),
       ...(Object.keys(PANELS) as PanelKey[]).map(windowItem),
       ["左右を入れ替える", () => element.classList.toggle("swap")],
+      [`${menubar.classList.contains("compact") ? "✓" : "　"} メニューを☰にまとめる`, () => setCompact(menubar, !menubar.classList.contains("compact"))],
+      ...workspaceItems(currentLayout, applyLayout, report),
       ["初期状態に戻す", () => { dockAll(); nav.hidden = inspector.hidden = content.element.hidden = false; element.className = "editor"; splitters.reset(); }]]],
-    ["環境設定", () => [["表示設定", () => void displaySettings()], ["コード表示", () => void codeStyleSettings()], ["キー設定", viewport.openKeySettings], ["操作一覧", () => void help()], ["演出", () => void effectSettings()],
+    ["環境設定", () => [["表示設定", () => void displaySettings()], ["コード表示", () => void codeStyleSettings()], ["キー設定", viewport.openKeySettings], ["ショートカット設定", () => void shortcutSettings(report)], ["操作一覧", () => void help()], ["はじめてガイド", showGuide], ["演出", () => void effectSettings()],
       [`${getSource() === "browser" ? "✓" : "　"} ブラウザから読み込む`, () => setSource("browser")],
       [`${getSource() === "folder" ? "✓" : "　"} フォルダから読み込む`, supported ? () => { setSource("folder"); report("次に開くときからフォルダを読み込みます"); } : undefined],
       ["保存先フォルダを選ぶ", supported ? folderAction(chooseFolder) : undefined],
@@ -1135,6 +1235,7 @@ export function createEditor(project: Project) {
       ["フォルダへの保存をやめる", supported ? () => void clearFolder().then(() => report("フォルダへの保存を解除しました")) : undefined]]],
   ];
   const menubar = createMenubar(menus, abort.signal);
+  if (!guideSeen()) queueMicrotask(showGuide);
   const playItems: [string, () => void][] = [
     ["編集中のレベルから再生", () => void startPlay()],
     ["開始レベルから再生(本番と同じ)", () => void startPlay(true)],

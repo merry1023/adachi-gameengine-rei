@@ -1,3 +1,4 @@
+import { shortcutLabel } from "./shortcuts";
 import * as THREE from "three";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import type { ProjectFile } from "../core/files";
@@ -226,7 +227,7 @@ export function createViewport(events: Events) {
     else lines = [
       selected.length ? `${selected.length}個を選択中 / 右クリック: メニュー${objects.some((o) => o.type === "sound" && selected.includes(o.id)) ? "(ミュート・距離減衰)" : ""}` : "",
       "クリック: 選択 / Shift+クリック: 複数選択 / ドラッグ: 四角で選択",
-      ...(selected.length ? [objectMode ? "G: 移動 / R: 回転 / S: 拡大縮小 / Ctrl+D: 複製 / Delete: 削除" : "ハンドルをドラッグ: 変形 / Ctrl+D: 複製 / Delete: 削除"] : []),
+      ...(selected.length ? [objectMode ? `G: 移動 / R: 回転 / S: 拡大縮小 / ${shortcutLabel("duplicate")}: 複製 / ${shortcutLabel("delete")}: 削除` : `ハンドルをドラッグ: 変形 / ${shortcutLabel("duplicate")}: 複製 / ${shortcutLabel("delete")}: 削除`] : []),
       mode, view,
     ];
     hint.textContent = lines.filter(Boolean).join("\n");

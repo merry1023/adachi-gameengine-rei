@@ -49,6 +49,8 @@ export function createInput(canvas: HTMLCanvasElement) {
     isDown: (code: string) => held.has(code),
     isPressed: (code: string) => pressed.has(code),
     isReleased: (code: string) => released.has(code),
+    /** このフレームで押されたキーの名前(KeyA・Space・Mouse0 など)。なければ空文字 */
+    lastPressed: () => [...pressed].at(-1) ?? "",
     mouse,
     /** フレームの終わりに呼ぶ */
     endFrame() {
