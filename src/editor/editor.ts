@@ -17,6 +17,7 @@ import { attachBox } from "./attach";
 import { createCodeView } from "./code";
 import { createMenubar, setCompact, type MenuItem } from "./menubar";
 import { shortcutLabel, shortcutOf, shortcutSettings } from "./shortcuts";
+import { lengthUnit, setLengthUnit, toMeters, toShown, unitMark, type LengthUnit } from "./units";
 import { guideSeen, startGuide, type GuideStep } from "./guide";
 import { updateProjectSettings } from "./settings";
 import { codeStyleSettings } from "./codestyle";
@@ -746,24 +747,32 @@ export function createEditor(project: Project) {
     const muted = h("input", { type: "checkbox", checked: !!o.muted, onchange: toggleMute });
     const vector = (key: "position" | "rotation" | "scale", label: string) =>
       h("fieldset", {}, h("legend", {}, o.master ? `${label}(master基準)` : label), ...["X", "Y", "Z"].map((axis, i) => {
-        const input = h("input", { type: "number", step: key === "rotation" ? "15" : "0.1", value: String(+o[key][i].toFixed(3)) });
+        const length = key === "position"; // 長さは選んでいる単位で表示・入力する
+        const input = h("input", { type: "number", step: key === "rotation" ? "15" : length ? String(toShown(0.1)) : "0.1", value: String(length ? toShown(o[key][i]) : +o[key][i].toFixed(3)) });
         input.onchange = () => {
           let v = input.valueAsNumber;
           if (!Number.isFinite(v)) return render();
+          if (length) v = toMeters(v);
           if (key === "scale" && v === 0) v = 0.01;
           const next = [...o[key]] as Vec3;
           next[i] = v;
           patch(o.id, { [key]: next });
         };
         input.disabled = !!o.locked;
-        return h("label", {}, axis, key === "position" ? h("span", { className: "unit" }, input, "㍍⊃") : input);
+        return h("label", {}, axis, length ? h("span", { className: "unit" }, input, unitButton()) : input);
       }));
     const lensFields = (c: NonNullable<SceneObject["camera"]>) => {
       const change = (next: Partial<typeof c>) => patch(o.id, { camera: { ...c, ...next } });
       const field = (key: "fov" | "size", label: string, min: number, max: number) => {
-        const input = h("input", { type: "number", min: String(min), max: String(max), value: String(c[key]) });
-        input.onchange = () => (Number.isFinite(input.valueAsNumber) ? change({ [key]: Math.min(max, Math.max(min, input.valueAsNumber)) }) : render());
-        return h("label", {}, label, key === "size" ? h("span", { className: "unit" }, input, "㍍⊃") : input);
+        const length = key === "size";
+        const shown = (v: number) => (length ? toShown(v) : v);
+        const input = h("input", { type: "number", step: "any", min: String(shown(min)), max: String(shown(max)), value: String(shown(c[key])) });
+        input.onchange = () => {
+          if (!Number.isFinite(input.valueAsNumber)) return render();
+          const v = length ? toMeters(input.valueAsNumber) : input.valueAsNumber;
+          change({ [key]: Math.min(max, Math.max(min, v)) });
+        };
+        return h("label", {}, label, length ? h("span", { className: "unit" }, input, unitButton()) : input);
       };
       const mode = h("select", {}, h("option", { value: "" }, "パースペクティブ"), h("option", { value: "ortho" }, "平行投影"));
       mode.value = c.ortho ? "ortho" : "";
@@ -1140,6 +1149,15 @@ export function createEditor(project: Project) {
   };
   let playedInGuide = false;
 
+  const useUnit = (unit: LengthUnit) => { setLengthUnit(unit); render(); };
+  /** 単位の表示。押すとmとcmが切り替わる */
+  function unitButton() {
+    const b = button(unitMark(), () => useUnit(lengthUnit() === "m" ? "cm" : "m"), "unit-switch");
+    b.title = "クリックで m と cm を切り替え";
+    b.ariaLabel = `長さの単位: ${lengthUnit()}`;
+    return b;
+  }
+
   const help = () => dialog("操作一覧", "閉じる", ...[
     "1: カメラ操作 / 2: オブジェクト操作",
     "ドラッグで四角選択 / Shift+クリックで複数選択 / 右クリックでメニュー",
@@ -1193,7 +1211,8 @@ export function createEditor(project: Project) {
       [`${menubar.classList.contains("compact") ? "✓" : "　"} メニューを☰にまとめる`, () => setCompact(menubar, !menubar.classList.contains("compact"))],
       ...workspaceItems(currentLayout, applyLayout, report),
       ["初期状態に戻す", () => { dockAll(); nav.hidden = inspector.hidden = content.element.hidden = false; element.className = "editor"; splitters.reset(); }]]],
-    ["環境設定", () => [["表示設定", () => void displaySettings()], ["コード表示", () => void codeStyleSettings()], ["キー設定", viewport.openKeySettings], ["ショートカット設定", () => void shortcutSettings(report)], ["操作一覧", () => void help()], ["はじめてガイド", showGuide], ["演出", () => void effectSettings()],
+    ["環境設定", () => [["表示設定", () => void displaySettings()],
+      ...(["m", "cm"] as const).map((unit): MenuItem => [`${lengthUnit() === unit ? "✓" : "　"} 長さの単位: ${unit}`, () => useUnit(unit)]), ["コード表示", () => void codeStyleSettings()], ["キー設定", viewport.openKeySettings], ["ショートカット設定", () => void shortcutSettings(report)], ["操作一覧", () => void help()], ["はじめてガイド", showGuide], ["演出", () => void effectSettings()],
       [`${getSource() === "browser" ? "✓" : "　"} ブラウザから読み込む`, () => setSource("browser")],
       [`${getSource() === "folder" ? "✓" : "　"} フォルダから読み込む`, supported ? () => { setSource("folder"); report("次に開くときからフォルダを読み込みます"); } : undefined],
       ["保存先フォルダを選ぶ", supported ? folderAction(chooseFolder) : undefined],
