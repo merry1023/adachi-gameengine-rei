@@ -4,6 +4,9 @@ import { createPopup, h } from "../editor/dom";
 
 type Block = Blockly.BlockSvg;
 
+/** 右クリックの「幻想殺し」で無効にしたことを示す理由 */
+export const DISABLED_BY_USER = "MANUALLY_DISABLED";
+
 export function createMultiSelect(ws: Blockly.WorkspaceSvg, stage: HTMLElement) {
   const selected = new Set<Block>();
   let bKey = false;
@@ -67,6 +70,15 @@ export function createMultiSelect(ws: Blockly.WorkspaceSvg, stage: HTMLElement) 
       chain.reverse().forEach((b) => { if (!b.isDisposed()) b.dispose(false); });
     }
     selected.clear();
+    Blockly.Events.setGroup(false);
+  };
+
+  /** 全部が無効なら有効に戻し、そうでなければ全部無効にする */
+  const allDisabled = () => alive().every((b) => b.hasDisabledReason(DISABLED_BY_USER));
+  const toggleAll = () => {
+    const disable = !allDisabled();
+    Blockly.Events.setGroup(true);
+    alive().forEach((b) => b.setDisabledReason(disable, DISABLED_BY_USER));
     Blockly.Events.setGroup(false);
   };
 
@@ -170,7 +182,7 @@ export function createMultiSelect(ws: Blockly.WorkspaceSvg, stage: HTMLElement) 
       e.preventDefault();
       e.stopPropagation();
       Blockly.hideChaff();
-      popup.open(e.clientX, e.clientY, [[`${alive().length}個を複製`, duplicate], [`${alive().length}個を削除`, removeAll]]);
+      popup.open(e.clientX, e.clientY, [[`${alive().length}個を${allDisabled() ? "有効化" : "幻想殺し(無効化)"}`, toggleAll], [`${alive().length}個を複製`, duplicate], [`${alive().length}個を削除`, removeAll]]);
       return;
     }
     // 右側のボタンやゴミ箱、スクロールバーはそのまま
