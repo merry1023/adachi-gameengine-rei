@@ -63,7 +63,7 @@ function detach(run, ...args) {
 export function generate(workspace: Blockly.Workspace, mark = false) {
   gen.STATEMENT_PREFIX = mark ? "egmBlock = %1;\n" : null;
   gen.init(workspace);
-  waiting = workspace.getAllBlocks(false).some((b) => b.type === "egm_wait" && b.isEnabled());
+  waiting = workspace.getAllBlocks(false).some((b) => ["egm_wait", "egm_alert", "egm_permission", "egm_permission_ask"].includes(b.type) && b.isEnabled());
   const starts: string[] = [], updates: { body: string; again: boolean }[] = [], events: [string, string, string][] = [];
   for (const block of workspace.getTopBlocks(true)) {
     if (!block.isEnabled()) continue;

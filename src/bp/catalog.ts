@@ -225,7 +225,8 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
     folder("通知・URL・権限", item("アラートを表示", "egm_alert", { inputs: { TEXT: str("こんにちは") } }),
       item("通知を送る", "egm_notify", { inputs: { TEXT: str("こんにちは") } }),
       item("URLを開く", "egm_open_url", { inputs: { TEXT: str("https://example.com") } }),
-      item("許可を求める", "egm_permission")),
+      item("許可を求める", "egm_permission_ask"),
+      item("許可を求めた結果(条件に使う)", "egm_permission")),
     folder("ログ", item("ログを出す。", "egm_log", { inputs: { TEXT: str(randomGreeting()) } }),
       item("ログ米を流す。", "egm_flow_log", { inputs: { TEXT: str("草") } })),
   ];
