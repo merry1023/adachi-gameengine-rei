@@ -209,9 +209,75 @@ async function run(data: GameData) {
   let levelId = data.levelId;
   let next: (typeof levels)[number] | undefined;
   let timers: { at: number; resolve(): void }[] = [];
+  // 条件を待っているもの。毎フレーム調べる
+  interface Watch { check(): unknown; until: boolean; resolve(): void; reject(e: unknown): void; busy?: boolean }
+  let watches: Watch[] = [];
+  const watch = (check: () => unknown, until: boolean) => new Promise<void>((resolve, reject) => watches.push({ check, until, resolve, reject }));
+  const runWatches = () => {
+    for (const w of [...watches]) {
+      if (w.busy) continue;
+      const done = (value: unknown) => {
+        w.busy = false;
+        if (!!value !== w.until) return;
+        watches = watches.filter((x) => x !== w);
+        w.resolve();
+      };
+      const fail = (e: unknown) => { watches = watches.filter((x) => x !== w); w.reject(e); };
+      try {
+        const value = w.check();
+        if (value instanceof Promise) { w.busy = true; value.then(done, fail); } else done(value);
+      } catch (e) { fail(e); }
+    }
+  };
+  // 名前付きのストップウォッチと、あとで実行する予約。どちらもゲーム内の時間で進む
+  const clocks = new Map<string, { from: number; total: number; running: boolean }>();
+  const clockTime = (name: unknown) => {
+    const c = clocks.get(String(name));
+    return c ? c.total + (c.running ? elapsed - c.from : 0) : 0;
+  };
+  let jobs: { at: number; every?: number; name: string; run(): unknown }[] = [];
+  const schedule = (seconds: unknown, run: () => unknown, repeat: boolean, name: unknown = "") => {
+    const wait = Math.max(0, Number(seconds) || 0), key = String(name);
+    // 同じ名前の繰り返しは置き換える(毎フレーム呼んでも増えないように)
+    if (repeat && key) jobs = jobs.filter((j) => !(j.every !== undefined && j.name === key));
+    jobs.push({ at: elapsed + wait, every: repeat ? wait : undefined, name: key, run });
+  };
+  const runJobs = () => {
+    for (const job of jobs.filter((j) => j.at <= elapsed)) {
+      if (!jobs.includes(job)) continue; // 先の予約の中で止められた
+      if (job.every === undefined) jobs = jobs.filter((j) => j !== job);
+      else job.at = elapsed + job.every;
+      const fail = (e: unknown) => { jobs = jobs.filter((j) => j !== job); send("error", `タイマー${job.name && `「${job.name}」`}: ${e}`); };
+      try {
+        const result = job.run();
+        if (result instanceof Promise) result.catch(fail);
+      } catch (e) { fail(e); }
+    }
+  };
+  const timer = {
+    start(name: unknown) { clocks.set(String(name), { from: elapsed, total: 0, running: true }); },
+    /** 同じ名前の繰り返しと予約も止める */
+    stop(name: unknown) {
+      const c = clocks.get(String(name));
+      if (c?.running) clocks.set(String(name), { from: elapsed, total: clockTime(name), running: false });
+      jobs = jobs.filter((j) => j.name !== String(name));
+    },
+    resume(name: unknown) {
+      const c = clocks.get(String(name));
+      if (!c) this.start(name);
+      else if (!c.running) clocks.set(String(name), { ...c, from: elapsed, running: true });
+    },
+    reset(name: unknown) { clocks.delete(String(name)); },
+    time: clockTime,
+  };
   const game = {
     /** ゲーム内の時間で待つ。0秒なら次のフレームまで */
     wait: (seconds: number) => new Promise<void>((resolve) => timers.push({ at: elapsed + Math.max(0, Number(seconds) || 0), resolve })),
+    waitUntil: (check: () => unknown) => watch(check, true),
+    waitWhile: (check: () => unknown) => watch(check, false),
+    timer,
+    after: (seconds: number, run: () => unknown, name?: string) => schedule(seconds, run, false, name),
+    every: (seconds: number, run: () => unknown, name?: string) => schedule(seconds, run, true, name),
     audio: api.audio,
     media: api.media,
     struct: (name: string) => createStruct(data.files, String(name)),
@@ -326,7 +392,14 @@ async function run(data: GameData) {
     const api = Object.create(game) as typeof game;
     // レベル側で登録したUIのイベントは、切り替えると消す
     api.ui = { ...ui.api, onClick: (ref, fn) => ui.api.onClick(ref, fn, true), onInput: (ref, fn) => ui.api.onInput(ref, fn, true) };
-    api.wait = (seconds: number) => game.wait(seconds).then(() => (born === generation ? undefined : new Promise<void>(() => {})));
+    const here = <T>(done: Promise<T>) => done.then((v) => (born === generation ? v : new Promise<T>(() => {})));
+    api.wait = (seconds: number) => here(game.wait(seconds));
+    // 切り替えた後は、条件も調べず、予約も実行しない
+    api.waitUntil = (check) => here(game.waitUntil(() => born === generation && check()));
+    api.waitWhile = (check) => here(game.waitWhile(() => born !== generation || check()));
+    const only = (run: () => unknown) => () => (born === generation ? run() : undefined);
+    api.after = (seconds, run, name) => game.after(seconds, only(run), name);
+    api.every = (seconds, run, name) => game.every(seconds, only(run), name);
     return api;
   };
   load(data.levelScripts, null);
@@ -425,6 +498,8 @@ async function run(data: GameData) {
     const due = timers.filter((t) => t.at <= elapsed);
     timers = timers.filter((t) => t.at > elapsed);
     due.forEach((t) => t.resolve());
+    runWatches();
+    runJobs();
     if (next) {
       const level = next;
       next = undefined;

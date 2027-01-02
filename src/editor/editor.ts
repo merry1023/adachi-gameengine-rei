@@ -931,7 +931,13 @@ export function createEditor(project: Project) {
     save: () => { save(); renderTabs(); render(); },
     place: (f: ProjectFile) => void place(f.id),
     removed: () => {
-      for (const id of [...open.keys()]) if (!files.some((f) => f.id === id)) void close(id, true);
+      // 1つずつ閉じると、残りの消えたタブを描こうとして失敗するので、まとめて外す
+      const gone = [...open.keys()].filter((id) => !files.some((f) => f.id === id));
+      for (const id of gone) {
+        open.get(id)!.destroy();
+        open.delete(id);
+      }
+      if (gone.length) show(current && gone.includes(current) ? undefined : current);
       save();
       render();
     },

@@ -188,6 +188,12 @@ const label = (name: string) => ({ type: "field_label_serializable", name, text:
 
 Blockly.common.defineBlocksWithJsonArray([
   { type: "egm_wait", tooltip: SYNC_HINTS.wait, message0: "%1 秒待つ", args0: [value("SEC", "Number")], colour: 120, ...statement },
+  { type: "egm_wait_until", message0: "%1 になるまで待つ", args0: [value("COND", "Boolean")], colour: 120, ...statement },
+  { type: "egm_wait_while", message0: "%1 の間は待つ", args0: [value("COND", "Boolean")], colour: 120, ...statement },
+  { type: "egm_timer", message0: "タイマー %1 を %2", args0: [value("NAME", "String"), dropdown("DO", [["開始", "start"], ["停止", "stop"], ["再開", "resume"], ["リセット", "reset"]])], colour: 120, ...statement, inputsInline: true },
+  { type: "egm_timer_time", message0: "タイマー %1 の秒数", args0: [value("NAME", "String")], output: "Number", inputsInline: true, colour: 120 },
+  { type: "egm_after", message0: "%1 秒後に実行", args0: [value("SEC", "Number")], message1: "%1", args1: [{ type: "input_statement", name: "DO" }], colour: 120, ...statement },
+  { type: "egm_every", message0: "%1 秒ごとに繰り返し実行(タイマー名 %2)", args0: [value("SEC", "Number"), value("NAME", "String")], message1: "%1", args1: [{ type: "input_statement", name: "DO" }], colour: 120, ...statement, inputsInline: true },
   { type: "egm_struct_new", message0: "新しい %1", args0: [label("NAME")], output: null, colour: 260 },
   { type: "egm_struct_get", message0: "%1 の %2", args0: [value("S"), label("FIELD")], output: null, inputsInline: true, colour: 260 },
   { type: "egm_struct_set", message0: "%1 の %2 を %3 にする", args0: [value("S"), label("FIELD"), value("VALUE")], colour: 260, ...statement },
@@ -207,6 +213,18 @@ Blockly.common.defineBlocksWithJsonArray([
 
 const field = (b: Blockly.Block, name: string) => JSON.stringify(b.getFieldValue(name));
 gen.forBlock["egm_wait"] = (b) => `await game.wait(${arg(b, "SEC")});\nloops = 0;\n`;
+// 条件の中で待つ関数を呼ぶ場合は、asyncにする
+const condition = (b: Blockly.Block) => {
+  const code = arg(b, "COND", "false");
+  return `${code.includes("await ") ? "async " : ""}() => (${code})`;
+};
+gen.forBlock["egm_wait_until"] = (b) => `await game.waitUntil(${condition(b)});\nloops = 0;\n`;
+gen.forBlock["egm_wait_while"] = (b) => `await game.waitWhile(${condition(b)});\nloops = 0;\n`;
+gen.forBlock["egm_timer"] = (b) => `game.timer.${b.getFieldValue("DO")}(${name(b)});\n`;
+gen.forBlock["egm_timer_time"] = (b) => [`game.timer.time(${name(b)})`, Order.FUNCTION_CALL];
+const later = (b: Blockly.Block) => `async () => {\n  loops = 0;\n${gen.statementToCode(b, "DO")}}`;
+gen.forBlock["egm_after"] = (b) => `game.after(${arg(b, "SEC")}, ${later(b)});\n`;
+gen.forBlock["egm_every"] = (b) => `game.every(${arg(b, "SEC")}, ${later(b)}, ${name(b)});\n`;
 gen.forBlock["egm_struct_new"] = (b) => [`game.struct(${field(b, "NAME")})`, Order.FUNCTION_CALL];
 gen.forBlock["egm_struct_get"] = (b) => [`(${arg(b, "S", "null")})[${field(b, "FIELD")}]`, Order.MEMBER];
 gen.forBlock["egm_struct_set"] = (b) => `;(${arg(b, "S", "null")})[${field(b, "FIELD")}] = ${arg(b, "VALUE")};\n`;
