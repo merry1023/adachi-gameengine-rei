@@ -59,6 +59,7 @@ Blockly.common.defineBlocksWithJsonArray([
   { type: "egm_lod_enable", message0: "遠くのモデルを軽くする(LOD)を %1", args0: [dropdown("ON", [["ON", "true"], ["OFF", "false"]])], colour: 260, ...statement },
   { type: "egm_lod_set", message0: "LODの %1 になる距離を %2 ㍍にする", args0: [dropdown("KEY", [["中距離", "near"], ["遠距離", "far"]]), value("VALUE", "Number")], colour: 260, ...statement },
   { type: "egm_lod_get", message0: "LODの %1", args0: [dropdown("KEY", [["中距離になる距離", "near"], ["遠距離になる距離", "far"], ["ONかどうか", "enabled"]])], output: null, colour: 260 },
+  { type: "egm_scenario", message0: "シナリオ %1 を再生して終わるまで待つ", args0: [value("NAME", "String")], colour: 45, ...statement },
   { type: "egm_alert", message0: "アラート %1 を表示して閉じるまで待つ", args0: [value("TEXT")], colour: 45, ...statement },
   { type: "egm_notify", message0: "通知 %1 を送る", args0: [value("TEXT")], colour: 45, ...statement },
   { type: "egm_open_url", message0: "URL %1 を新しいタブで開く", args0: [value("TEXT", "String")], colour: 45, ...statement },
@@ -119,6 +120,7 @@ gen.forBlock["egm_counter_reset"] = (b) => `game.counter.reset(${name(b)});\n`;
 gen.forBlock["egm_lod_enable"] = (b) => `game.lod.enabled = ${b.getFieldValue("ON")};\n`;
 gen.forBlock["egm_lod_set"] = (b) => `game.lod.${b.getFieldValue("KEY")} = ${arg(b, "VALUE", "15")};\n`;
 gen.forBlock["egm_lod_get"] = (b) => [`game.lod.${b.getFieldValue("KEY")}`, Order.MEMBER];
+gen.forBlock["egm_scenario"] = (b) => `await game.scenario.play(${name(b)});\nloops = 0;\n`;
 gen.forBlock["egm_alert"] = (b) => `await game.alert(${arg(b, "TEXT", "''")});\nloops = 0;\n`;
 gen.forBlock["egm_notify"] = (b) => `game.notify(${arg(b, "TEXT", "''")});\n`;
 gen.forBlock["egm_open_url"] = (b) => `game.openUrl(${arg(b, "TEXT", "''")});\n`;

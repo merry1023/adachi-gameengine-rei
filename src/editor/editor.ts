@@ -1,3 +1,4 @@
+import { createScenarioView } from "./scenarioview";
 import { createHistory, type Step } from "./history";
 import { lodSettings, type MeshLod } from "../core/lod";
 import { kindOf, OBJECT_KINDS } from "../core/objectkinds";
@@ -528,7 +529,7 @@ export function createEditor(project: Project) {
     // UIが使う画像は、スクリプトがなくても入れる
     const uiCode = files.filter((f) => f.kind === "ui").map((f) => f.code ?? "").join("");
     try {
-      list = await compiled(files.filter((f) => f.kind === "js" || f.kind === "bp" || f.kind === "struct" || f.kind === "ui" || used.has(f.id) || (f.kind === "asset" && uiCode.includes(f.id)) ||
+      list = await compiled(files.filter((f) => f.kind === "js" || f.kind === "bp" || f.kind === "struct" || f.kind === "ui" || f.kind === "sef" || used.has(f.id) || (f.kind === "asset" && uiCode.includes(f.id)) ||
         (scripted && ["audio", "image", "video"].includes(mediaType(f) ?? "")) || (f.kind === "asset" && folders.has(f.parent))));
       const sound = list.filter((f) => mediaType(f) === "audio" && f.data);
       if (scripted && sound.length) {
@@ -1066,11 +1067,12 @@ export function createEditor(project: Project) {
   });
   const openFile = (f: ProjectFile) => {
     const media = mediaType(f);
-    if (f.kind !== "js" && f.kind !== "bp" && f.kind !== "struct" && f.kind !== "ui" && !(media && f.data !== undefined)) return;
+    if (f.kind !== "js" && f.kind !== "bp" && f.kind !== "struct" && f.kind !== "ui" && f.kind !== "sef" && !(media && f.data !== undefined)) return;
     if (!open.has(f.id)) {
       const changed = () => { save(); content.render(); };
       const view: View = f.kind === "bp" ? bpView(f)
         : f.kind === "ui" ? createUiView(f, { files: () => files, screen: () => project.screen, save: () => save() })
+        : f.kind === "sef" ? createScenarioView(f, () => files, () => save())
         : f.kind === "struct" ? createStructView(f, () => files, changed)
         : media === "text" ? createTextView(f, changed)
         : media === "model" ? modelView(f)

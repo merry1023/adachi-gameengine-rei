@@ -234,6 +234,7 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
       item("リックロール", "egm_rickroll", { inputs: { URL: str(RICKROLL_URL) } }),
       item("これは「試練」だ", "egm_trial"),
       item("阿部寛のホームページ", "egm_abe"))),
+    folder("シナリオ", item("再生して終わるまで待つ", "egm_scenario", { inputs: { NAME: str("story.sef") } })),
     folder("カウンター", item("増やす", "egm_counter_add", { inputs: { NAME: str("カウンター1"), VALUE: num(1) } }),
       item("値", "egm_counter_get", { inputs: { NAME: str("カウンター1") } }),
       item("0に戻す", "egm_counter_reset", { inputs: { NAME: str("カウンター1") } })),

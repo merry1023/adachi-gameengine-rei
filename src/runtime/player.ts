@@ -1,3 +1,4 @@
+import { createScenarioPlayer } from "./scenario";
 import { kindOf } from "../core/objectkinds";
 import { initialValues, type Variable } from "../core/variables";
 import { loadFonts } from "../core/fonts";
@@ -349,6 +350,7 @@ async function run(data: GameData) {
     rickroll: (url: unknown = RICKROLL_URL) => send("rickroll", String(url)),
     trial: () => send("trial"),
     abeHiroshi: () => send("abe"),
+    scenario: createScenarioPlayer(data.files, (): any => game),
     /** 名前ごとのカウンター。レベルを移動しても残る */
     counter: {
       get: (name: unknown) => counters.get(String(name)) ?? 0,
@@ -445,6 +447,7 @@ async function run(data: GameData) {
   };
   const changeLevel = (level: (typeof levels)[number]) => {
     generation++;
+    game.scenario.stop();
     levelId = level.id;
     game.local = initialValues(level.variables);
     [...sources.keys()].forEach((mesh) => destroy(mesh));
