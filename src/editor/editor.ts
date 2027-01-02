@@ -1,3 +1,5 @@
+import type { ScenarioView } from "./scenarioview";
+import { createScenarioWorkspace } from "./scenarioworkspace";
 import { createScenarioView } from "./scenarioview";
 import { createHistory, type Step } from "./history";
 import { lodSettings, type MeshLod } from "../core/lod";
@@ -907,6 +909,7 @@ export function createEditor(project: Project) {
   const scenePane = h("div", { className: "pane" }, toolbar, viewport.element);
   const codePane = h("div", { className: "pane", hidden: true });
   const main = h("section");
+  let workspace: ReturnType<typeof createScenarioWorkspace> | undefined;
   main.dataset.title = "3Dビュー";
   interface View { panels?: { list: HTMLElement; props: HTMLElement }; element: HTMLElement; focus(): void; destroy(): void; hide?(): void; show?(): void; reveal?(place: { line?: number; block?: string }): void; unsaved?(): boolean }
   const open = new Map<string, View>();
@@ -933,6 +936,8 @@ export function createEditor(project: Project) {
     nav.replaceChildren(...(ui ? [ui.list] : [navTitle, adder, outliner.element]), navSplit, manager.element);
     manager.renderFile();
     renderInspector();
+    const sef = files.find((f) => f.id === id)?.kind === "sef";
+    workspace?.set(sef ? (open.get(id!) as unknown as ScenarioView) : undefined);
     if (id) open.get(id)!.focus();
   };
   const close = async (id: string, force = false) => {
@@ -1285,6 +1290,31 @@ export function createEditor(project: Project) {
   const element = h("div", { className: "editor" }, popup.element, menubar,
     nav, main, inspector, content.element);
   const splitters = createSplitters(element, { nav, aside: inspector, content: content.element });
+  let overlayBefore = overlayId;
+  workspace = createScenarioWorkspace({
+    root: element,
+    scene: scenePane,
+    content: content.element,
+    restore: () => {
+      if (!detached.has("scene")) main.insertBefore(scenePane, placeholder);
+      element.insertBefore(content.element, inspector.nextSibling);
+      scenePane.hidden = !!current && !detached.has("scene");
+      overlayId = overlayBefore;
+      applyOverlay();
+    },
+    uiFiles: () => files.filter((f) => f.kind === "ui"),
+    enter: () => { overlayBefore = overlayId; },
+    sceneDetached: () => detached.has("scene"),
+    overlay: (id) => {
+      overlayId = id;
+      applyOverlay();
+    },
+    uiEditor: async (file) => {
+      // 同じファイルをタブでも開いていると上書きし合うので、先に閉じる
+      if (open.has(file.id)) { open.get(file.id)!.destroy(); open.delete(file.id); renderTabs(); }
+      return createUiView(file, { files: () => files, screen: () => project.screen, save: () => save() });
+    },
+  });
   render();
   content.render();
   renderTabs();

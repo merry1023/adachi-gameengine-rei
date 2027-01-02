@@ -276,3 +276,23 @@ body.allow-select .editor, body.allow-select .editor * { user-select:text !impor
 .sef-head { display:flex; gap:4px; align-items:center; }
 .sef-head b { flex:1; }
 .sef-block textarea { resize:vertical; font:inherit; }
+.editor.sef-mode { grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-rows:auto minmax(0,1.2fr) minmax(0,1fr) auto; grid-template-areas:"menu menu" "main preview" "main side" "drawer drawer"; }
+.editor.sef-mode > nav, .editor.sef-mode > aside, .editor.sef-mode > [class^="split"] { display:none; }
+.editor.sef-mode > section { grid-area:main; }
+.sef-preview { grid-area:preview; display:flex; flex-direction:column; min-width:0; min-height:0; border-left:1px solid var(--line); }
+.sef-stage { position:relative; flex:1; min-height:0; display:flex; }
+.sef-host { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; overflow:auto; }
+.sef-host > * { flex:1; min-height:0; }
+.sef-host > [hidden] { display:none; }
+.sef-message { position:absolute; left:5%; right:5%; bottom:4%; padding:8px 12px; background:#000c; color:#fff; border:2px solid #fff8; border-radius:8px; white-space:pre-wrap; pointer-events:none; }
+.sef-message[hidden], .sef-preview[hidden], .sef-side[hidden], .sef-drawer[hidden], .sef-drawer-body[hidden] { display:none; }
+.sef-side { grid-area:side; overflow:auto; padding:10px; background:var(--panel); border-left:1px solid var(--line); border-top:1px solid var(--line); }
+.sef-inspector { display:flex; flex-direction:column; gap:6px; }
+.sef-inspector textarea { resize:vertical; font:inherit; }
+.sef-choice { display:grid; gap:4px; padding:4px; border:1px solid var(--line); }
+.sef-drawer { grid-area:drawer; border-top:1px solid var(--line); background:var(--panel); }
+.sef-drawer > button { width:100%; }
+.sef-drawer-body { height:35vh; display:flex; flex-direction:column; }
+.sef-drawer-body > .content { flex:1; min-height:0; }
+.editor button.sef-item { display:block; width:100%; text-align:left; margin-bottom:4px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.editor button.sef-item.unsupported { opacity:.45; }
