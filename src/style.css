@@ -298,3 +298,4 @@ body.allow-select .editor, body.allow-select .editor * { user-select:text !impor
 .sef-drawer-body > .content { flex:1; min-height:0; }
 .editor button.sef-item { display:block; width:100%; text-align:left; margin-bottom:4px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .editor button.sef-item.unsupported { opacity:.45; }
+.unit-switch { flex:none; min-height:0; padding:0 2px; border-color:transparent; font-size:inherit; }

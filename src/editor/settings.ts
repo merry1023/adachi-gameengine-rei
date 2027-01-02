@@ -1,3 +1,4 @@
+import { toMeters, toShown, unitMark } from "./units";
 import { DEFAULT_LAST_ORDER, LAST_ORDERS, type Project } from "../core/project";
 import { lodSettings } from "../core/lod";
 import { instancingSettings, qualitySettings, QUALITY_LEVELS } from "../core/perf";
@@ -43,11 +44,11 @@ export async function lodDialog(p: Project) {
   const now = lodSettings(p.lod);
   const number = (value: number, min: number, max?: number) =>
     h("input", { type: "number", step: "any", required: true, min: String(min), ...(max && { max: String(max) }), value: String(value) });
-  const near = number(now.distances[0], 0), nearRatio = number(now.ratios[0], 1, 100);
-  const far = number(now.distances[1], 0), farRatio = number(now.ratios[1], 1, 100);
-  if (!(await dialog("LOD設定", "保存", field("中距離になる距離(㍍)", near), field("中距離のポリゴン(%)", nearRatio),
-    field("遠距離になる距離(㍍)", far), field("遠距離のポリゴン(%)", farRatio)))) return;
-  p.lod = lodSettings({ distances: [near.valueAsNumber, far.valueAsNumber], ratios: [nearRatio.valueAsNumber, farRatio.valueAsNumber] });
+  const near = number(toShown(now.distances[0]), 0), nearRatio = number(now.ratios[0], 1, 100);
+  const far = number(toShown(now.distances[1]), 0), farRatio = number(now.ratios[1], 1, 100);
+  if (!(await dialog("LOD設定", "保存", field(`中距離になる距離(${unitMark()})`, near), field("中距離のポリゴン(%)", nearRatio),
+    field(`遠距離になる距離(${unitMark()})`, far), field("遠距離のポリゴン(%)", farRatio)))) return;
+  p.lod = lodSettings({ distances: [toMeters(near.valueAsNumber), toMeters(far.valueAsNumber)], ratios: [nearRatio.valueAsNumber, farRatio.valueAsNumber] });
   await saveProject(p);
 }
 
