@@ -59,6 +59,7 @@ export interface SceneObject {
   faceTurns?: Partial<Record<Face, number>>; // 面ごとの向き(時計回りの角度。0・90・180・270)
   videoMuted?: boolean;
   videoLoop?: boolean; // 省略時はループする
+  lod?: boolean; // 3Dモデル: 遠いときに軽くする。省略時はする
 }
 
 export function createObject(type: Shape): SceneObject {

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { clone as cloneModel } from "three/addons/utils/SkeletonUtils.js";
 import type { ProjectFile } from "../core/files";
 import { loadModel } from "./models";
+import type { LodSettings, MeshLod } from "../core/lod";
 import { primitive } from "../core/mesh";
 import type { MeshData, SceneObject, Shape } from "../core/scene";
 import { faceAssets, releaseMedia, syncMedia, turnFaces, textSurface } from "./surface";
@@ -134,6 +135,53 @@ function sharedImage(data: string) {
   return map;
 }
 
+// LOD: エディタで作った軽い版(番号の並びだけ)を、頂点はそのまま使って切り替える
+let lodData: Record<string, MeshLod[]> = {};
+const lodsOf = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry[]>(); // どの段階からも、全段階を引ける
+export const setModelLods = (data: Record<string, MeshLod[]> | undefined) => { lodData = data ?? {}; };
+
+function addLods(object: THREE.Object3D, meshes: MeshLod[]) {
+  let n = 0;
+  object.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const data = meshes[n++];
+    const base: THREE.BufferGeometry = o.geometry;
+    // 読み込みのたびに同じ順番になるが、頂点数が違えば使わない
+    if (!data || lodsOf.has(base) || base.attributes.position?.count !== data.vertices) return;
+    if (!base.boundingSphere) base.computeBoundingSphere();
+    const levels = [base, ...data.levels.map(({ index, groups }) => {
+      const g = new THREE.BufferGeometry();
+      for (const [name, attribute] of Object.entries(base.attributes)) g.setAttribute(name, attribute);
+      g.morphAttributes = base.morphAttributes;
+      g.morphTargetsRelative = base.morphTargetsRelative;
+      g.setIndex(new THREE.BufferAttribute(index, 1));
+      groups.forEach((group) => g.addGroup(...group));
+      g.boundingSphere = base.boundingSphere;
+      g.userData.shared = true;
+      return g;
+    })];
+    for (const g of levels) lodsOf.set(g, levels);
+  });
+}
+
+/** カメラからの距離に合わせて細かさを切り替える。平行投影と「LODを適用する」がOFFの物は元のまま */
+export function updateLod(mesh: THREE.Object3D, camera: THREE.Camera, enabled: boolean, { distances }: LodSettings) {
+  let level = 0;
+  if (enabled && camera instanceof THREE.PerspectiveCamera) {
+    const distance = camera.position.distanceTo(mesh.getWorldPosition(position));
+    const now: number = mesh.userData.lod ?? 0;
+    // 境目で行ったり来たりしないように、戻るときは少し近づくまで待つ
+    level = distances.filter((d, i) => distance > (i < now ? d * 0.9 : d)).length;
+  }
+  mesh.userData.lod = level;
+  mesh.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || o === mesh) return;
+    const levels = lodsOf.get(o.geometry);
+    if (levels) o.geometry = levels[Math.min(level, levels.length - 1)];
+  });
+}
+const position = new THREE.Vector3();
+
 // ゲーム中は、同じモデルを何個置いても読み込みは1回にして、形と材質を共有する
 type Loaded = Awaited<ReturnType<typeof loadModel>>;
 const models = new Map<string, { data: string; ready: Promise<Loaded> }>();
@@ -141,6 +189,7 @@ function sharedModel(file: ProjectFile, siblings: ProjectFile[]) {
   let entry = models.get(file.id);
   if (!entry || entry.data !== file.data) {
     const ready = loadModel(file, siblings, new Set()).then((loaded) => {
+      if (lodData[file.id]) addLods(loaded.object, lodData[file.id]);
       loaded.object.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
         o.geometry.userData.shared = true;
@@ -161,7 +210,7 @@ export function releaseModels(objects: SceneObject[]) {
     models.delete(id);
     entry.ready.then(({ object }) => object.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
-      o.geometry.dispose();
+      for (const g of lodsOf.get(o.geometry) ?? [o.geometry]) g.dispose();
       for (const m of [o.material].flat() as THREE.Material[]) {
         for (const value of Object.values(m)) if (value instanceof THREE.Texture) value.dispose();
         m.dispose();

@@ -7,8 +7,9 @@ import { createInput } from "./input";
 import * as THREE from "three";
 import type { ProjectFile } from "../core/files";
 import type { SceneObject } from "../core/scene";
-import { applyObject, createMesh, createSounds, disposeMesh, releaseModels } from "./shapes";
+import { applyObject, createMesh, createSounds, disposeMesh, releaseModels, setModelLods, updateLod } from "./shapes";
 import type { AudioInfo } from "./audio";
+import { lodSettings, type LodSettings, type MeshLod } from "../core/lod";
 import { createStruct } from "../core/struct";
 import { RICKROLL_URL } from "../core/recommended";
 import { createFlowLog } from "./flowlog";
@@ -24,6 +25,7 @@ export interface GameData {
   levels?: { variables?: Variable[]; id: string; name: string; objects: SceneObject[]; scripts?: string[]; ui?: string[] }[];
   levelId?: string;
   lastOrder?: number;
+  lod?: { settings: LodSettings; models: Record<string, MeshLod[]> };
   globalScripts: string[];
   audioInfo?: Record<string, AudioInfo>;
   screen: { width: number; height: number };
@@ -112,6 +114,8 @@ async function run(data: GameData) {
   addEventListener("contextmenu", (e) => e.preventDefault());
 
   const byMaster = (id: string) => meshes[data.objects.findIndex((o) => o.id === id)];
+  setModelLods(data.lod?.models); // 最初のモデルを読み込む前に渡す
+  const lod = lodSettings(data.lod?.settings);
   const meshes: THREE.Mesh<THREE.BufferGeometry, THREE.Material>[] = data.objects.map((o) => {
     const mesh = createMesh();
     applyObject(mesh, o, data.files);
@@ -387,6 +391,9 @@ async function run(data: GameData) {
     eye.updateWorldMatrix(true, false);
     eye.matrixWorld.decompose(camera.position, camera.quaternion, new THREE.Vector3());
   };
+  const applyLod = () => sources.forEach((o, mesh) => {
+    if (o.type === "model") updateLod(mesh, camera, o.lod !== false, lod);
+  });
   let last: number | undefined;
   // 開発用の引き出し(エディタの再生ウィンドウ)からの操作と、状態の送信
   let paused = false, step = false, watching = false, sent = 0, frames = 0, fps = 0, since = 0;
@@ -422,6 +429,7 @@ async function run(data: GameData) {
       ui.frame();
       follow(); // タイトル画面で止めていてもカメラを使う
       sounds.update(camera, (id) => byId.get(id));
+      applyLod();
       renderer.render(scene, camera);
       input.endFrame();
       return;
@@ -448,6 +456,7 @@ async function run(data: GameData) {
     ui.frame();
     follow();
     sounds.update(camera, (id) => byId.get(id));
+    applyLod();
     renderer.render(scene, camera);
     input.endFrame();
   });

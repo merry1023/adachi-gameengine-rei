@@ -1,3 +1,4 @@
+import { lodSettings, type LodSettings, type MeshLod } from "../core/lod";
 import { renameInBp, renameInJs, renameInUi } from "../core/rename";
 import { createOutliner } from "./outliner";
 import { showStash } from "./stash";
@@ -486,6 +487,7 @@ export function createEditor(project: Project) {
     const folders = new Set(files.filter((f) => used.has(f.id) && mediaType(f) === "model").map((f) => f.parent));
     let list: ProjectFile[];
     const info: Record<string, AudioInfo> = {};
+    const lod = { settings: lodSettings(project.lod), models: {} as Record<string, MeshLod[]> };
     // スクリプトがあれば、どの音・画像・動画も使えるように入れておく
     const scripted = !!(project.globalScripts?.length || project.levels.some((l) => l.scripts?.length) || everything().some((o) => o.scripts?.length));
     // UIが使う画像は、スクリプトがなくても入れる
@@ -497,6 +499,16 @@ export function createEditor(project: Project) {
       if (scripted && sound.length) {
         const { audioInfo } = await import("./audiometa");
         for (const f of sound) await audioInfo(f.data!).then((x) => (info[f.id] = x), () => {});
+      }
+      // LODを使うモデルだけ、軽い版を用意する。作れないモデルは元のまま再生する
+      const wanted = new Set(everything().flatMap((o) => (o.type === "model" && o.lod !== false ? [o.asset] : [])));
+      const targets = list.filter((f) => wanted.has(f.id) && f.data);
+      if (targets.length) {
+        const { buildLod } = await import("./lodbuild");
+        for (const f of targets) {
+          await buildLod(f, list.filter((x) => x.parent === f.parent), lod.settings.ratios)
+            .then((x) => (lod.models[f.id] = x), (e) => console.warn(f.name, e));
+        }
       }
     } catch {
       win.close();
@@ -510,7 +522,7 @@ export function createEditor(project: Project) {
     stopPlay = play(win, structuredClone({ objects: objectsOf(first), files: list, levelId: first.id,
       variables: project.variables,
       levels: project.levels.map((l) => ({ id: l.id, name: l.name, variables: l.variables, scripts: l.scripts, ui: l.ui, objects: objectsOf(l) })), audioInfo: info,
-      screen: project.screen, ui: first.ui ?? [], globalUi: project.globalUi ?? [],
+      screen: project.screen, lod, ui: first.ui ?? [], globalUi: project.globalUi ?? [],
       levelScripts: first.scripts ?? [], lastOrder: project.lastOrder, globalScripts: project.globalScripts ?? [] }),
       () => sounds.setPaused(!!current && !detached.has("scene")), (text, error, place) => content.log(text, error, place), showLog, fullscreen);
   };
@@ -654,6 +666,24 @@ export function createEditor(project: Project) {
   const inspector = h("aside");
 
   const panels = () => (current ? open.get(current)?.panels : undefined);
+  /** プロジェクト全体のLODの設定 */
+  function lodFields() {
+    const now = lodSettings(project.lod);
+    const field = (key: keyof LodSettings, i: number, label: string) => {
+      const input = h("input", { type: "number", min: key === "ratios" ? "1" : "0", value: String(now[key][i]) });
+      input.onchange = () => {
+        const next = lodSettings(project.lod);
+        if (Number.isFinite(input.valueAsNumber)) next[key][i] = input.valueAsNumber;
+        project.lod = lodSettings(next);
+        save();
+        render();
+      };
+      return h("label", {}, label, input);
+    };
+    return h("fieldset", { className: "lod" }, h("legend", {}, "LOD(遠くの3Dモデルを軽くする)"),
+      field("distances", 0, "中距離になる距離(㍍)"), field("ratios", 0, "中距離のポリゴン(%)"),
+      field("distances", 1, "遠距離になる距離(㍍)"), field("ratios", 1, "遠距離のポリゴン(%)"));
+  }
   function renderInspector() {
     const ui = panels();
     if (ui) return inspector.replaceChildren(ui.props);
@@ -665,6 +695,7 @@ export function createEditor(project: Project) {
       attachBox("ゲーム全体", project.globalScripts ?? [], files, (ids) => setShared("global", ids)),
       memoField(`レベル「${level.name}」の制作メモ`, level.memo, (memo) => { level.memo = memo; save(); }),
       memoField("プロジェクトの制作メモ", project.memo, (memo) => { project.memo = memo; save(); }),
+      lodFields(),
       attachBox(`レベル「${level.name}」のUI`, level.ui ?? [], files, (ids) => setUi("level", ids), ["ui"]),
       attachBox("ゲーム全体のUI", project.globalUi ?? [], files, (ids) => setUi("global", ids), ["ui"]));
     const actions = h("div", { className: "row" }, button("複製", duplicate), ...(many.some((o) => o.master) ? [button("解雇", dismiss)] : []), button("削除", remove, "danger"));
@@ -715,6 +746,9 @@ export function createEditor(project: Project) {
         h("label", { className: "check" }, h("input", { type: "checkbox", checked: !!o.falloff, onchange: toggleFalloff }), "距離減衰")]
         : o.type === "text" ? [...textFields(o, (change) => patch(o.id, change), render), vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率")]
         : [vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率"), h("label", {}, "色", color), palette(color, o),
+          ...(o.type === "model" ? [h("label", { className: "check" },
+            h("input", { type: "checkbox", checked: o.lod !== false, onchange: () => patch(o.id, { lod: o.lod === false ? undefined : false }) }),
+            "LODを適用する")] : []),
           ...(isShape(o.type) ? [faceFields(o, files, (change) => patch(o.id, change))] : [])]),
       attachBox("スクリプト", o.scripts ?? [], files, (scripts) => patch(o.id, { scripts })),
       memoField("制作メモ", o.memo, (memo) => patch(o.id, { memo })),

@@ -1,6 +1,7 @@
 import type { SceneObject } from "./scene";
 import type { Variable } from "./variables";
 import { createObject } from "./scene";
+import type { LodSettings } from "./lod";
 
 import type { ProjectFile } from "./files";
 
@@ -27,6 +28,7 @@ export interface Project {
   globalUi?: string[];
   variables?: Variable[]; // グローバル変数
   lastOrder?: number; // 打ち止め: 再生中のオブジェクト数の上限
+  lod?: LodSettings; // 省略時は初期値
   updatedAt: number;
   memo?: string; // 制作メモ(ゲームには表示しない)
   palette?: string[]; // 登録した色
