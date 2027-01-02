@@ -6,6 +6,7 @@ import * as Blockly from "blockly/core";
 import "blockly/blocks";
 import * as ja from "blockly/msg/ja";
 import "./uiblocks";
+import "./physicsblocks";
 import { javascriptGenerator as gen, Order } from "blockly/javascript";
 
 Blockly.setLocale(ja as unknown as Record<string, string>);

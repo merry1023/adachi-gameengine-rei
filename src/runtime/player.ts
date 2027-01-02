@@ -17,8 +17,12 @@ import { createFlowLog } from "./flowlog";
 import { createGameApi } from "./api";
 
 import { createGameUi } from "./ui";
+import { createPhysics } from "./physics";
+import type { Engine } from "../core/physics";
+import type { Backend } from "../physics/types";
 
 export interface GameData {
+  physics?: Engine;
   objects: SceneObject[];
   files: ProjectFile[];
   levelScripts: string[];
@@ -59,6 +63,16 @@ const worldOf = (p: Point) => {
 };
 
 let hideLoading = async () => {};
+
+/** ログ用の表示。オブジェクトは名前、ベクトルなどは中身を出す */
+function readable(v: unknown): string {
+  if (v instanceof THREE.Object3D) return v.name;
+  if (Array.isArray(v)) return v.map(readable).join(", ");
+  if (v && Object.getPrototypeOf(v) === Object.prototype) {
+    return `{${Object.entries(v).map(([k, x]) => `${k}: ${typeof x === "number" ? Math.round(x * 100) / 100 : readable(x)}`).join(", ")}}`;
+  }
+  return String(v);
+}
 
 // 再生タブに依頼して、返事を待つ
 const waiting = new Map<number, (ok: boolean) => void>();
@@ -140,6 +154,9 @@ async function run(data: GameData) {
       },
     }, lod);
   const sources = new Map<THREE.Object3D, SceneObject>();
+  const factory = (window as { egmPhysics?: () => Promise<Backend> }).egmPhysics;
+  if (data.physics && data.physics !== "none" && !factory) send("error", "物理エンジンを読み込めませんでした");
+  const physics = createPhysics(await factory?.(), sources, (text) => send("error", text));
   // インスペクタの項目をスクリプトから読み書きできるようにする
   const register = (o: SceneObject, mesh: (typeof meshes)[number]) => {
     sources.set(mesh, o);
@@ -344,7 +361,7 @@ async function run(data: GameData) {
       obj.lookAt(worldOf(target));
       if ("cameraNo" in obj) obj.rotateY(Math.PI); // カメラは-Zが前
     },
-    log: (...args: unknown[]) => send("log", args.map(String).join(" ")),
+    log: (...args: unknown[]) => send("log", args.map(readable).join(" ")),
     // エンジン開発者のおすすめ(実際の処理は再生ウィンドウ側)
     rickroll: (url: unknown = RICKROLL_URL) => send("rickroll", String(url)),
     trial: () => send("trial"),
@@ -365,6 +382,7 @@ async function run(data: GameData) {
     openUrl: (url: unknown) => send("openUrl", String(url)),
     /** "notification"・"popup"・"fullscreen"の許可を求める。成否を返す */
     requestPermission: (kind: unknown) => ask("permission", kind),
+    physics: physics.api,
     flowLog: createFlowLog((text) => send("log", `(米) ${text}`)),
     /** 遠くの3Dモデルを軽くする設定: enabled・near・far */
     lod,
@@ -467,6 +485,7 @@ async function run(data: GameData) {
   };
   await Promise.all(meshes.map((m) => m.userData.ready)); // モデルがそろってから始める
   await hideLoading();
+  physics.sync(); // startの中で力を加えられるように、先に作る
   instances.forEach((s) => call(s, "start"));
   // カメラのオブジェクトをスクリプトで動かすと、視点も動く
   const follow = () => {
@@ -540,6 +559,7 @@ async function run(data: GameData) {
       instances.slice(first).forEach((s) => call(s, "start"));
     }
     instances.forEach((s) => call(s, "update", advance));
+    physics.step(advance);
     ui.frame();
     follow();
     sounds.update(camera, (id) => byId.get(id));

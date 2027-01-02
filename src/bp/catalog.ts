@@ -2,6 +2,7 @@
 import { randomGreeting } from "../core/greetings";
 import { RICKROLL_URL } from "../core/recommended";
 import * as Blockly from "blockly/core";
+import { PHYSICS_BLOCKS } from "./physicsblocks";
 import type { ProjectFile } from "../core/files";
 import { parseStruct, structName } from "../core/struct";
 
@@ -174,6 +175,18 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
       item("レイヤーの順番を変える", "egm_ui_layer_order", { inputs: { N: num(0) } }),
       item("部品の文字や値を変える", "egm_ui_set", { inputs: { VALUE: str("テキスト") } }),
       item("部品の文字・文字数・行数・値を取り出す", "egm_ui_get")),
+    folder("物理",
+      item("当たり始めたとき", "egm_phys_start"), item("離れたとき", "egm_phys_end"), item("ぶつかった相手", "egm_phys_other"),
+      ...Object.entries(PHYSICS_BLOCKS).map(([key, def]) => {
+        const inputs: Record<string, object> = {};
+        def.args.forEach((arg, i) => {
+          if (arg === "obj") inputs[`A${i}`] = me;
+          else if (arg === "num") inputs[`A${i}`] = num(1);
+          else if (arg === "bool") inputs[`A${i}`] = { shadow: { type: "logic_boolean", fields: { BOOL: "TRUE" } } };
+          else if (arg === "vec") ["X", "Y", "Z"].forEach((axis) => (inputs[`A${i}${axis}`] = num(axis === "Y" ? 5 : 0)));
+        });
+        return item(def.label.replace(/%\d/g, "…"), `egm_phys_${key}`, { inputs: inputs as never });
+      })),
     folder("制御",
       item("秒待つ", "egm_wait", { inputs: { SEC: num(1) } }),
       item("条件がtrueになるまで待つ", "egm_wait_until"),

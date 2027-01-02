@@ -269,3 +269,4 @@ body.allow-select .editor, body.allow-select .editor * { user-select:text !impor
 /* レベルの一覧(上が先。ドラッグで並べ替え) */
 .level-list { width:100%; margin:0; padding:0; list-style:none; display:grid; gap:2px; }
 .level-list button { width:100%; text-align:left; }
+.help { display:inline-block; margin-left:4px; opacity:.7; cursor:help; }

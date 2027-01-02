@@ -1,5 +1,7 @@
 import { DEFAULT_LAST_ORDER, LAST_ORDERS, type Project } from "../core/project";
 import { lodSettings } from "../core/lod";
+import { ENGINES, type Engine } from "../core/physics";
+import { confirmDialog } from "./dom";
 import { saveProject } from "../core/storage";
 import { dialog, h, ruby } from "./dom";
 
@@ -29,8 +31,16 @@ export async function updateProjectSettings(p: Project) {
   start.value = p.startLevelId;
   const last = h("select", {}, ...LAST_ORDERS.map((n) => h("option", { value: String(n) }, `${n}個`)));
   last.value = String(p.lastOrder ?? DEFAULT_LAST_ORDER);
-  if (!(await dialog("常識改変", "保存", field("名前", name), field("説明", desc),
+  const engine = h("select", {}, ...Object.entries(ENGINES).map(([value, label]) => h("option", { value }, label)));
+  engine.value = p.physics ?? "none";
+  if (!(await dialog("常識改変", "保存", field("物理エンジン", engine), field("名前", name), field("説明", desc),
     field("解像度", preset), field("画面の幅", w), field("画面の高さ", ht), field("開始レベル", start), field("打ち止め(ラストオーダー)", last)))) return false;
+  const before = p.physics ?? "none";
+  // エンジンを変えると再現できない設定があるので知らせる。オブジェクトの物理設定は消さない
+  const notes = engine.value === "cannon" ? "Cannon-esでは、CCD・スライダージョイント・ジョイントの可動範囲が使えません。挙動も少し変わります。"
+    : engine.value === "none" ? "物理が動かなくなり、game.physicsを使うスクリプトはエラーになります。" : "物体の動き方が少し変わることがあります。";
+  if (engine.value !== before && before !== "none" && !(await confirmDialog(`物理エンジンを変更しても大丈夫か。${notes}設定は残ります。`))) engine.value = before;
+  p.physics = engine.value as Engine;
   Object.assign(p, { name: name.value.trim() || p.name, description: desc.value,
     screen: { width: Number(w.value), height: Number(ht.value) }, startLevelId: start.value, lastOrder: Number(last.value) });
   await saveProject(p);
