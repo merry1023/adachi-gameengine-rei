@@ -66,6 +66,7 @@ export interface SceneObject {
   videoMuted?: boolean;
   videoLoop?: boolean; // 省略時はループする
   lod?: boolean; // 3Dモデル: 遠いときに軽くする。省略時はする
+  instancing?: boolean; // 基本図形と3Dモデル: 同じ見た目をまとめて描く。省略時はする
 }
 
 export function createObject(type: Shape): SceneObject {

@@ -130,7 +130,7 @@ export function play(win: Window, data: GameData, onClose: () => void, onLog: (t
     if (e.source !== frame.contentWindow) return;
     const { egm, text, place, state } = e.data ?? {};
     if (egm === "state") {
-      info.textContent = `FPS ${state.fps} / オブジェクト ${state.count}個 / 描画 ${state.draws}回・三角形 ${state.triangles.toLocaleString()}`;
+      info.textContent = `FPS ${state.fps} / オブジェクト ${state.count}個 / 描画 ${state.draws}回・三角形 ${state.triangles.toLocaleString()} / 画質 ${state.quality}`;
       pause.checked = state.paused;
       if (levels.ownerDocument.activeElement !== levels) {
         levels.replaceChildren(...state.levels.map((l: { id: string; name: string }) => {

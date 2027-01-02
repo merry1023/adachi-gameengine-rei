@@ -181,6 +181,8 @@
 - レベル / ゲーム全体に付けたUIは開始時に表示(開始時は隠す設定あり)
 - スクリプト: `game.ui.change / show / close / back / showLayer / hideLayer / setOrder / setLayerOrder / set / get / onClick`。対象は名前かIDで `"画面"` `"画面/部品"`
 - LOD: プロジェクトの初期値は「環境設定 → LOD設定」。ゲーム中は `game.lod.enabled / near / far`(bpの「画質(LOD)」)か、UIの部品「LOD設定」で変える。ポリゴンの割合は再生前に作るので、ゲーム中は変えられない。変えた値は保存されず、最初からやり直すと初期値に戻る
+- インスタンシング: 同じ基本図形(色は違ってよい)・同じ3Dモデルの部分が10個以上(仮)ならまとめて描く。`game.instancing.enabled / min`、オブジェクトの「インスタンシングを適用する」
+- 画質の自動調整: 平均FPSが40(仮)未満が約4秒続くと1段下げ、55(仮)以上が約10秒続くと戻す。下げるのは描画の解像度とLODの距離。`game.quality.auto / level`(0が最高〜3)
 - 未対応: アニメーション、スライダー、スクロール一覧
 
 - ✅ 入力欄(1行/複数行、最大文字数、変数連携)。`game.ui.get(対象, "text" | "length" | "lines")`、`set(対象, "text", 値)`、`onInput`

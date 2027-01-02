@@ -11,6 +11,8 @@ import type { SceneObject } from "../core/scene";
 import { applyObject, createMesh, createSounds, disposeMesh, releaseModels, setModelLods, updateLod } from "./shapes";
 import type { AudioInfo } from "./audio";
 import { createLodControl, lodSettings, type LodSettings, type MeshLod } from "../core/lod";
+import { createInstancingControl, createQualityControl, instancingSettings, qualitySettings, type InstancingSettings, type QualitySettings } from "../core/perf";
+import { createInstancing } from "./instancing";
 import { createStruct } from "../core/struct";
 import { RICKROLL_URL } from "../core/recommended";
 import { createFlowLog } from "./flowlog";
@@ -28,6 +30,8 @@ export interface GameData {
   lastOrder?: number;
   lod?: { settings: LodSettings; models: Record<string, MeshLod[]> };
   globalScripts: string[];
+  instancing?: InstancingSettings;
+  quality?: QualitySettings;
   audioInfo?: Record<string, AudioInfo>;
   screen: { width: number; height: number };
   ui: string[]; // 開始するレベルで表示するUIファイル
@@ -129,6 +133,8 @@ async function run(data: GameData) {
   const byId = new Map(data.objects.map((o, i) => [o.id, meshes[i]]));
   const vars = initialValues(data.variables);
   const lod = createLodControl(lodSettings(data.lod?.settings)); // レベルを移動しても残る
+  const instancing = createInstancingControl(instancingSettings(data.instancing));
+  const quality = createQualityControl(qualitySettings(data.quality));
   const api = createGameApi(data.files, data.audioInfo, () => [...byId.values()], sounds);
   const ui = createGameUi({ files: data.files, screen: data.screen, attached: [...(data.globalUi ?? []), ...data.ui] }, vars,
     {
@@ -138,7 +144,7 @@ async function run(data: GameData) {
         if (percent !== undefined) api.audio.volume(t, percent);
         return api.audio.getVolume(t);
       },
-    }, lod);
+    }, { lod, instancing, quality });
   const sources = new Map<THREE.Object3D, SceneObject>();
   // インスペクタの項目をスクリプトから読み書きできるようにする
   const register = (o: SceneObject, mesh: (typeof meshes)[number]) => {
@@ -302,6 +308,10 @@ async function run(data: GameData) {
     flowLog: createFlowLog((text) => send("log", `(米) ${text}`)),
     /** 遠くの3Dモデルを軽くする設定: enabled・near・far */
     lod,
+    /** 同じ見た目をまとめて描く設定: enabled・min */
+    instancing,
+    /** 画質: auto・level(0が最高、3が低) */
+    quality,
     vars,
     /** このレベルだけの変数。レベルを読み込むと初期値に戻る */
     local: initialValues(data.levels?.find((l) => l.id === data.levelId)?.variables),
@@ -403,9 +413,21 @@ async function run(data: GameData) {
     eye.updateWorldMatrix(true, false);
     eye.matrixWorld.decompose(camera.position, camera.quaternion, new THREE.Vector3());
   };
-  const applyLod = () => sources.forEach((o, mesh) => {
-    if (o.type === "model") updateLod(mesh, camera, lod.enabled && o.lod !== false, [lod.near, lod.far]);
-  });
+  const batching = createInstancing(scene);
+  let scale = 1;
+  /** 描く前に、画質・LOD・まとめ描きを反映する */
+  const draw = () => {
+    const now = quality.current;
+    if (now.scale !== scale) {
+      renderer.setPixelRatio(scale = now.scale);
+      resize();
+    }
+    sources.forEach((o, mesh) => {
+      if (o.type === "model") updateLod(mesh, camera, lod.enabled && o.lod !== false, [lod.near * now.lod, lod.far * now.lod]);
+    });
+    batching.update(sources, instancing);
+    renderer.render(scene, camera);
+  };
   let last: number | undefined;
   // 開発用の引き出し(エディタの再生ウィンドウ)からの操作と、状態の送信
   let paused = false, step = false, watching = false, sent = 0, frames = 0, fps = 0, since = 0;
@@ -426,7 +448,7 @@ async function run(data: GameData) {
     sent = time;
     const xyz = (v: THREE.Vector3) => v.toArray().map((n) => Math.round(n * 100) / 100).join(", ");
     parent.postMessage({ egm: "state", state: {
-      fps, paused, count: data.objects.length, draws: renderer.info.render.calls, triangles: renderer.info.render.triangles, level: levelId, levels: levels.map((l) => ({ id: l.id, name: l.name })),
+      fps, paused, count: data.objects.length, draws: renderer.info.render.calls, triangles: renderer.info.render.triangles, quality: quality.current.name, level: levelId, levels: levels.map((l) => ({ id: l.id, name: l.name })),
       vars: [...Object.entries(game.vars).map(([k, v]) => `${k} = ${show(v)}`), ...Object.entries(game.local).map(([k, v]) => `(ローカル) ${k} = ${show(v)}`)],
       objects: data.objects.slice(0, 200).map((o) => `${byId.get(o.id)!.name}(${xyz(byId.get(o.id)!.position)})`),
     } }, "*");
@@ -434,6 +456,7 @@ async function run(data: GameData) {
   renderer.setAnimationLoop((time) => {
     const dt = last === undefined ? 0 : Math.min((time - last) / 1000, 0.1);
     last = time;
+    quality.frame(time);
     report(time);
     // 一時停止中は描くだけ。コマ送りは1フレームだけ進める
     // UIのレイヤーでの一時停止中も、時間とスクリプトは進めない
@@ -441,8 +464,7 @@ async function run(data: GameData) {
       ui.frame();
       follow(); // タイトル画面で止めていてもカメラを使う
       sounds.update(camera, (id) => byId.get(id));
-      applyLod();
-      renderer.render(scene, camera);
+      draw();
       input.endFrame();
       return;
     }
@@ -468,8 +490,7 @@ async function run(data: GameData) {
     ui.frame();
     follow();
     sounds.update(camera, (id) => byId.get(id));
-    applyLod();
-    renderer.render(scene, camera);
+    draw();
     input.endFrame();
   });
 }

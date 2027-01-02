@@ -19,7 +19,7 @@ import { createCodeView } from "./code";
 import { createMenubar, setCompact, type MenuItem } from "./menubar";
 import { shortcutLabel, shortcutOf, shortcutSettings } from "./shortcuts";
 import { guideSeen, startGuide, type GuideStep } from "./guide";
-import { updateProjectSettings, lodDialog } from "./settings";
+import { updateProjectSettings, lodDialog, instancingDialog, qualityDialog } from "./settings";
 import { codeStyleSettings } from "./codestyle";
 import { restoreDialog } from "./restore";
 import { openSearch } from "./search";
@@ -532,7 +532,7 @@ export function createEditor(project: Project) {
     stopPlay = play(win, structuredClone({ objects: objectsOf(first), files: list, levelId: first.id,
       variables: project.variables,
       levels: project.levels.map((l) => ({ id: l.id, name: l.name, variables: l.variables, scripts: l.scripts, ui: l.ui, objects: objectsOf(l) })), audioInfo: info,
-      screen: project.screen, lod, ui: first.ui ?? [], globalUi: project.globalUi ?? [],
+      screen: project.screen, lod, instancing: project.instancing, quality: project.quality, ui: first.ui ?? [], globalUi: project.globalUi ?? [],
       levelScripts: first.scripts ?? [], lastOrder: project.lastOrder, globalScripts: project.globalScripts ?? [] }),
       () => sounds.setPaused(!!current && !detached.has("scene")), (text, error, place) => content.log(text, error, place), showLog, fullscreen);
   };
@@ -794,6 +794,9 @@ export function createEditor(project: Project) {
           ...(o.type === "model" ? [h("label", { className: "check" },
             h("input", { type: "checkbox", checked: o.lod !== false, onchange: () => patch(o.id, { lod: o.lod === false ? undefined : false }) }),
             "LODを適用する")] : []),
+          ...(o.type === "model" || (isShape(o.type) && !o.geometry) ? [h("label", { className: "check" },
+            h("input", { type: "checkbox", checked: o.instancing !== false, onchange: () => patch(o.id, { instancing: o.instancing === false ? undefined : false }) }),
+            "インスタンシングを適用する")] : []),
           ...(isShape(o.type) ? [faceFields(o, files, (change) => patch(o.id, change))] : [])]),
       attachBox("スクリプト", o.scripts ?? [], files, (scripts) => patch(o.id, { scripts })),
       memoField("制作メモ", o.memo, (memo) => patch(o.id, { memo })),
@@ -1208,7 +1211,7 @@ export function createEditor(project: Project) {
       [`${menubar.classList.contains("compact") ? "✓" : "　"} メニューを☰にまとめる`, () => setCompact(menubar, !menubar.classList.contains("compact"))],
       ...workspaceItems(currentLayout, applyLayout, report),
       ["初期状態に戻す", () => { dockAll(); nav.hidden = inspector.hidden = content.element.hidden = false; element.className = "editor"; splitters.reset(); }]]],
-    ["環境設定", () => [["表示設定", () => void displaySettings()], ["LOD設定", () => void lodDialog(project)], ["コード表示", () => void codeStyleSettings()], ["キー設定", viewport.openKeySettings], ["ショートカット設定", () => void shortcutSettings(report)], ["操作一覧", () => void help()], ["はじめてガイド", showGuide], ["演出", () => void effectSettings()],
+    ["環境設定", () => [["表示設定", () => void displaySettings()], ["LOD設定", () => void lodDialog(project)], ["インスタンシング設定", () => void instancingDialog(project)], ["画質の自動調整", () => void qualityDialog(project)], ["コード表示", () => void codeStyleSettings()], ["キー設定", viewport.openKeySettings], ["ショートカット設定", () => void shortcutSettings(report)], ["操作一覧", () => void help()], ["はじめてガイド", showGuide], ["演出", () => void effectSettings()],
       [`${getSource() === "browser" ? "✓" : "　"} ブラウザから読み込む`, () => setSource("browser")],
       [`${getSource() === "folder" ? "✓" : "　"} フォルダから読み込む`, supported ? () => { setSource("folder"); report("次に開くときからフォルダを読み込みます"); } : undefined],
       ["保存先フォルダを選ぶ", supported ? folderAction(chooseFolder) : undefined],
