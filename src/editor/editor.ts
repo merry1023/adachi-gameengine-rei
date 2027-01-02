@@ -1,12 +1,13 @@
+import { kindOf, OBJECT_KINDS } from "../core/objectkinds";
 import { renameInBp, renameInJs, renameInUi } from "../core/rename";
 import { createOutliner } from "./outliner";
 import { showStash } from "./stash";
 import { effectSettings, timeFx } from "./timefx";
 import { createManager } from "./manager";
 import { showFavorites } from "./favorites";
-import { createCamera, createObject, createText, nextCameraNo, isSceneObject, isShape, SHAPES, type SceneObject, type Shape, type Vec3 } from "../core/scene";
+import { createCamera, createObject, createText, createKindObject, nextCameraNo, isSceneObject, isShape, SHAPES, type SceneObject, type Shape, type Vec3 } from "../core/scene";
 import { ancestors, canBeMaster, cleanMasters, generation, setMaster, withMaids } from "../core/hierarchy";
-import { faceFields, textFields } from "./fields";
+import { faceFields, textFields, kindFields } from "./fields";
 import { showAssetCheck, showUsage, type AssetContext } from "./assets";
 import { applySettings } from "./pastesettings";
 import { references, replaceAsset } from "../core/refs";
@@ -169,6 +170,10 @@ export function createEditor(project: Project) {
   };
   const addCamera = () => {
     const o = createCamera(nextCameraNo(objects));
+    commit([...objects, o], [o.id]);
+  };
+  const addKind = (type: string) => {
+    const o = numbered(createKindObject(type));
     commit([...objects, o], [o.id]);
   };
   const addText = () => {
@@ -449,8 +454,9 @@ export function createEditor(project: Project) {
   });
 
   const adder = h("select", { ariaLabel: "オブジェクトを追加" }, h("option", { value: "" }, "＋ 追加"), h("option", { value: "camera" }, "カメラ"), h("option", { value: "text" }, "テキスト"),
+    ...Object.entries(OBJECT_KINDS).map(([id, kind]) => h("option", { value: `kind:${id}` }, kind.label)),
     ...Object.entries(SHAPES).map(([value, label]) => h("option", { value }, label)));
-  adder.onchange = () => { if (adder.value === "camera") addCamera(); else if (adder.value === "text") addText(); else add(adder.value as Shape); adder.value = ""; };
+  adder.onchange = () => { if (adder.value === "camera") addCamera(); else if (adder.value === "text") addText(); else if (adder.value.startsWith("kind:")) addKind(adder.value.slice(5)); else add(adder.value as Shape); adder.value = ""; };
 
   /** 付けてあるbpをjsに変換する。失敗した場合は、再生画面のログにエラーを出す */
   const setUi = (key: "level" | "global", ids: string[]) => {
@@ -536,7 +542,7 @@ export function createEditor(project: Project) {
   };
 
   // レベル欄(追加・名前・順番・削除)。順番は「次のレベル」の順
-  const levelSelect = h("select", { ariaLabel: "レベル" });
+  const levelList = h("ul", { className: "level-list", ariaLabel: "レベル" });
   const openLevel = (next: typeof level) => {
     if (viewport.editing) viewport.stopEdit();
     level = next;
@@ -545,7 +551,24 @@ export function createEditor(project: Project) {
     past.length = future.length = 0; // 元に戻すはレベルごと
     render();
   };
-  levelSelect.onchange = () => openLevel(project.levels.find((l) => l.id === levelSelect.value)!);
+  const renderLevels = () => levelList.replaceChildren(...project.levels.map((l) => {
+    const b = button(`${l.id === project.startLevelId ? "▶ " : ""}${l.name}`, () => { if (l !== level) openLevel(l); }, l === level ? "primary" : "");
+    b.title = "クリックで開く・ドラッグで並べ替え";
+    b.draggable = true;
+    b.ondragstart = (e) => e.dataTransfer!.setData("application/x-egm-level", l.id);
+    b.ondragover = (e) => e.dataTransfer?.types.includes("application/x-egm-level") && e.preventDefault();
+    b.ondrop = (e) => {
+      const moved = project.levels.find((x) => x.id === e.dataTransfer?.getData("application/x-egm-level"));
+      if (!moved || moved === l) return;
+      e.preventDefault();
+      const to = project.levels.indexOf(l);
+      project.levels.splice(project.levels.indexOf(moved), 1);
+      project.levels.splice(to, 0, moved);
+      save();
+      render();
+    };
+    return h("li", {}, b);
+  }));
   const askName = async (title: string, value: string) => {
     const input = h("input", { required: true, maxLength: 40, value });
     if (!(await dialog(title, "決定", h("label", {}, "レベル名", input)))) return;
@@ -590,7 +613,7 @@ export function createEditor(project: Project) {
     openLevel(project.levels[0]);
     save();
   };
-  const levelBar = h("div", { className: "toolbar" }, levelSelect, button("追加", () => void addLevel()), button("名前", () => void renameLevel()),
+  const levelBar = h("div", { className: "toolbar" }, levelList, button("追加", () => void addLevel()), button("名前", () => void renameLevel()),
     button("↑", () => moveLevel(-1)), button("↓", () => moveLevel(1)), button("削除", () => void removeLevel()));
   const manager = createManager({
     globals: () => (project.variables ??= []),
@@ -621,11 +644,6 @@ export function createEditor(project: Project) {
     }
     if (skipped.length) report(`別のレベルでも使うため書き換えていません: ${skipped.join("、")}`);
   }
-  const renderLevels = () => {
-    levelSelect.replaceChildren(...project.levels.map((l) => h("option", { value: l.id }, l.name)));
-    levelSelect.value = level.id;
-  };
-
   let overlayId = "", gameView = false;
   const applyOverlay = () => {
     const file = files.find((f) => f.id === overlayId && f.kind === "ui");
@@ -747,6 +765,8 @@ export function createEditor(project: Project) {
       ...(o.camera ? [vector("position", "位置"), vector("rotation", "回転(度)"), ...lensFields(o.camera)]
         : o.type === "sound" ? [vector("position", "位置"), h("label", { className: "check" }, muted, "ミュート"),
         h("label", { className: "check" }, h("input", { type: "checkbox", checked: !!o.falloff, onchange: toggleFalloff }), "距離減衰")]
+        : kindOf(o.type) ? [...kindFields(o, kindOf(o.type)!, (change) => patch(o.id, change), render), vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率"),
+          h("label", {}, "色", color), palette(color, o)]
         : o.type === "text" ? [...textFields(o, (change) => patch(o.id, change), render), vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率")]
         : [vector("position", "位置"), vector("rotation", "回転(度)"), vector("scale", "拡大率"), h("label", {}, "色", color), palette(color, o),
           ...(isShape(o.type) ? [faceFields(o, files, (change) => patch(o.id, change))] : [])]),
@@ -1005,7 +1025,8 @@ export function createEditor(project: Project) {
     show(f.id);
   };
   const abort = new AbortController();
-  const TYPE_NAMES: Record<string, string> = { ...SHAPES, mesh: "結合した図形", image: "画像", sound: "音", model: "3Dモデル", camera: "カメラ", text: "テキスト" };
+  const TYPE_NAMES: Record<string, string> = { ...SHAPES, mesh: "結合した図形", image: "画像", sound: "音", model: "3Dモデル", camera: "カメラ", text: "テキスト",
+    ...Object.fromEntries(Object.entries(OBJECT_KINDS).map(([id, kind]) => [id, kind.label])) };
   const commands = (): [string, () => void][] => [
     ...menus.flatMap(([title, items]) => items().flatMap(([label, run]): [string, () => void][] =>
       run && run !== search ? [[`${title} > ${label}`, run]] : [])),
@@ -1013,6 +1034,7 @@ export function createEditor(project: Project) {
     ...Object.entries(SHAPES).map(([type, label]): [string, () => void] => [`追加 > ${label}`, () => { show(); add(type as Shape); }]),
     ["追加 > カメラ", () => { show(); addCamera(); }],
     ["追加 > テキスト", () => { show(); addText(); }],
+    ...Object.entries(OBJECT_KINDS).map(([id, kind]): [string, () => void] => [`追加 > ${kind.label}`, () => { show(); addKind(id); }]),
     ["レベル > 追加", () => void addLevel()],
     ...project.levels.filter((l) => l !== level).map((l): [string, () => void] => [`レベル > 「${l.name}」を開く`, () => { openLevel(l); show(); }]),
     ...(selected.length ? [["選択中を一時的に非表示", () => conceal(selected, true)], ["選択中の設定をコピー", copySettings]] as [string, () => void][] : []),
