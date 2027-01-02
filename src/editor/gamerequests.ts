@@ -41,7 +41,15 @@ export function createGameRequests(win: Window, reply: (id: number, ok: boolean)
       return reply(id, N?.permission === "granted");
     }
     if (!Object.hasOwn(NAMES, text)) return reply(id, false);
-    if (text === "notification" && (!N || N.permission !== "default")) return reply(id, N?.permission === "granted");
+    // 通知はブラウザが一度決めると聞き直せないので、黙って終わらせず結果を知らせる
+    if (text === "notification" && (!N || N.permission !== "default")) {
+      const granted = N?.permission === "granted";
+      const why = !N ? "このブラウザは通知に対応していません。"
+        : granted ? "通知はすでに許可されています。"
+        : "通知はブロックされています。アドレスバー左のサイト設定で通知を許可してから、再生し直してください。";
+      if (!box([why], [["OK", () => reply(id, granted)]])) reply(id, granted);
+      return;
+    }
     const allow = () => {
       if (text === "notification") void N.requestPermission().then((r) => reply(id, r === "granted"));
       else if (text === "fullscreen") void doc.documentElement.requestFullscreen().then(() => reply(id, true), () => reply(id, false));

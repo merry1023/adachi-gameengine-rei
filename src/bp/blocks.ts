@@ -59,6 +59,7 @@ Blockly.common.defineBlocksWithJsonArray([
   { type: "egm_alert", message0: "アラート %1 を表示して閉じるまで待つ", args0: [value("TEXT")], colour: 45, ...statement },
   { type: "egm_notify", message0: "通知 %1 を送る", args0: [value("TEXT")], colour: 45, ...statement },
   { type: "egm_open_url", message0: "URL %1 を新しいタブで開く", args0: [value("TEXT", "String")], colour: 45, ...statement },
+  { type: "egm_permission_ask", message0: "%1 の許可を求める", args0: [dropdown("KIND", [["通知", "notification"], ["ポップアップ", "popup"], ["全画面表示", "fullscreen"]])], colour: 45, ...statement },
   { type: "egm_permission", message0: "%1 の許可を求める(許可されたら真)", args0: [dropdown("KIND", [["通知", "notification"], ["ポップアップ", "popup"], ["全画面表示", "fullscreen"]])], output: "Boolean", colour: 45 },
   { type: "egm_abe", message0: "阿部寛のホームページを開く", colour: 290, ...statement },
   { type: "egm_fullscreen", message0: "全画面表示にする", colour: 180, ...statement },
@@ -115,6 +116,7 @@ gen.forBlock["egm_counter_reset"] = (b) => `game.counter.reset(${name(b)});\n`;
 gen.forBlock["egm_alert"] = (b) => `await game.alert(${arg(b, "TEXT", "''")});\nloops = 0;\n`;
 gen.forBlock["egm_notify"] = (b) => `game.notify(${arg(b, "TEXT", "''")});\n`;
 gen.forBlock["egm_open_url"] = (b) => `game.openUrl(${arg(b, "TEXT", "''")});\n`;
+gen.forBlock["egm_permission_ask"] = (b) => `await game.requestPermission('${b.getFieldValue("KIND")}');\nloops = 0;\n`;
 gen.forBlock["egm_permission"] = (b) => [`(await game.requestPermission('${b.getFieldValue("KIND")}'))`, Order.ATOMIC];
 gen.forBlock["egm_abe"] = () => "game.abeHiroshi();\n";
 gen.forBlock["egm_fullscreen"] = () => "game.screen.fullscreen();\n";
