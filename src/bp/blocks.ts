@@ -1,4 +1,5 @@
 // 🐾STAND Engine-零用のブロックと、そのJavaScriptへの変換
+import type { VariableType } from "../core/variables";
 import { OBJECT_KINDS } from "../core/objectkinds";
 import { FONTS } from "../core/scene";
 import { SYNC_HINTS } from "../core/hints";
@@ -65,6 +66,7 @@ Blockly.common.defineBlocksWithJsonArray([
   { type: "egm_quality_auto", message0: "画質の自動調整を %1", args0: [dropdown("ON", [["ON", "true"], ["OFF", "false"]])], colour: 260, ...statement },
   { type: "egm_quality_level", message0: "画質を %1 にする", args0: [dropdown("LEVEL", [["最高", "0"], ["高", "1"], ["中", "2"], ["低", "3"]])], colour: 260, ...statement },
   { type: "egm_quality_get", message0: "画質の %1", args0: [dropdown("KEY", [["段階(0が最高)", "level"], ["自動調整がONかどうか", "auto"]])], output: null, colour: 260 },
+  { type: "egm_scenario", message0: "シナリオ %1 を再生して終わるまで待つ", args0: [value("NAME", "String")], colour: 45, ...statement },
   { type: "egm_alert", message0: "アラート %1 を表示して閉じるまで待つ", args0: [value("TEXT")], colour: 45, ...statement },
   { type: "egm_notify", message0: "通知 %1 を送る", args0: [value("TEXT")], colour: 45, ...statement },
   { type: "egm_open_url", message0: "URL %1 を新しいタブで開く", args0: [value("TEXT", "String")], colour: 45, ...statement },
@@ -131,6 +133,7 @@ gen.forBlock["egm_inst_get"] = (b) => [`game.instancing.${b.getFieldValue("KEY")
 gen.forBlock["egm_quality_auto"] = (b) => `game.quality.auto = ${b.getFieldValue("ON")};\n`;
 gen.forBlock["egm_quality_level"] = (b) => `game.quality.level = ${b.getFieldValue("LEVEL")};\n`;
 gen.forBlock["egm_quality_get"] = (b) => [`game.quality.${b.getFieldValue("KEY")}`, Order.MEMBER];
+gen.forBlock["egm_scenario"] = (b) => `await game.scenario.play(${name(b)});\nloops = 0;\n`;
 gen.forBlock["egm_alert"] = (b) => `await game.alert(${arg(b, "TEXT", "''")});\nloops = 0;\n`;
 gen.forBlock["egm_notify"] = (b) => `game.notify(${arg(b, "TEXT", "''")});\n`;
 gen.forBlock["egm_open_url"] = (b) => `game.openUrl(${arg(b, "TEXT", "''")});\n`;
@@ -215,6 +218,12 @@ const label = (name: string) => ({ type: "field_label_serializable", name, text:
 
 Blockly.common.defineBlocksWithJsonArray([
   { type: "egm_wait", tooltip: SYNC_HINTS.wait, message0: "%1 秒待つ", args0: [value("SEC", "Number")], colour: 120, ...statement },
+  { type: "egm_wait_until", message0: "%1 になるまで待つ", args0: [value("COND", "Boolean")], colour: 120, ...statement },
+  { type: "egm_wait_while", message0: "%1 の間は待つ", args0: [value("COND", "Boolean")], colour: 120, ...statement },
+  { type: "egm_timer", message0: "タイマー %1 を %2", args0: [value("NAME", "String"), dropdown("DO", [["開始", "start"], ["停止", "stop"], ["再開", "resume"], ["リセット", "reset"]])], colour: 120, ...statement, inputsInline: true },
+  { type: "egm_timer_time", message0: "タイマー %1 の秒数", args0: [value("NAME", "String")], output: "Number", inputsInline: true, colour: 120 },
+  { type: "egm_after", message0: "%1 秒後に実行", args0: [value("SEC", "Number")], message1: "%1", args1: [{ type: "input_statement", name: "DO" }], colour: 120, ...statement },
+  { type: "egm_every", message0: "%1 秒ごとに繰り返し実行(タイマー名 %2)", args0: [value("SEC", "Number"), value("NAME", "String")], message1: "%1", args1: [{ type: "input_statement", name: "DO" }], colour: 120, ...statement, inputsInline: true },
   { type: "egm_struct_new", message0: "新しい %1", args0: [label("NAME")], output: null, colour: 260 },
   { type: "egm_struct_get", message0: "%1 の %2", args0: [value("S"), label("FIELD")], output: null, inputsInline: true, colour: 260 },
   { type: "egm_struct_set", message0: "%1 の %2 を %3 にする", args0: [value("S"), label("FIELD"), value("VALUE")], colour: 260, ...statement },
@@ -234,6 +243,18 @@ Blockly.common.defineBlocksWithJsonArray([
 
 const field = (b: Blockly.Block, name: string) => JSON.stringify(b.getFieldValue(name));
 gen.forBlock["egm_wait"] = (b) => `await game.wait(${arg(b, "SEC")});\nloops = 0;\n`;
+// 条件の中で待つ関数を呼ぶ場合は、asyncにする
+const condition = (b: Blockly.Block) => {
+  const code = arg(b, "COND", "false");
+  return `${code.includes("await ") ? "async " : ""}() => (${code})`;
+};
+gen.forBlock["egm_wait_until"] = (b) => `await game.waitUntil(${condition(b)});\nloops = 0;\n`;
+gen.forBlock["egm_wait_while"] = (b) => `await game.waitWhile(${condition(b)});\nloops = 0;\n`;
+gen.forBlock["egm_timer"] = (b) => `game.timer.${b.getFieldValue("DO")}(${name(b)});\n`;
+gen.forBlock["egm_timer_time"] = (b) => [`game.timer.time(${name(b)})`, Order.FUNCTION_CALL];
+const later = (b: Blockly.Block) => `async () => {\n  loops = 0;\n${gen.statementToCode(b, "DO")}}`;
+gen.forBlock["egm_after"] = (b) => `game.after(${arg(b, "SEC")}, ${later(b)});\n`;
+gen.forBlock["egm_every"] = (b) => `game.every(${arg(b, "SEC")}, ${later(b)}, ${name(b)});\n`;
 gen.forBlock["egm_struct_new"] = (b) => [`game.struct(${field(b, "NAME")})`, Order.FUNCTION_CALL];
 gen.forBlock["egm_struct_get"] = (b) => [`(${arg(b, "S", "null")})[${field(b, "FIELD")}]`, Order.MEMBER];
 gen.forBlock["egm_struct_set"] = (b) => `;(${arg(b, "S", "null")})[${field(b, "FIELD")}] = ${arg(b, "VALUE")};\n`;
@@ -335,3 +356,15 @@ Blockly.common.defineBlocksWithJsonArray([
 ]);
 gen.forBlock["egm_key_name"] = (b) => [`'${b.getFieldValue("KEY")}'`, Order.ATOMIC];
 gen.forBlock["egm_button_name"] = (b) => [`'${b.getFieldValue("BUTTON")}'`, Order.ATOMIC];
+
+// 「変数」ジャンルの変数の型と初期値。Blocklyの変数とは別に、IDごとに保存する
+export const varTypes = new WeakMap<Blockly.Workspace, Record<string, { type: VariableType; value: number | string | boolean }>>();
+Blockly.serialization.registry.register("egmVarTypes", {
+  priority: 90,
+  save(workspace: Blockly.Workspace) {
+    const kept = Object.entries(varTypes.get(workspace) ?? {}).filter(([id]) => workspace.getVariableMap().getVariableById(id));
+    return kept.length ? Object.fromEntries(kept) : null;
+  },
+  load(state, workspace: Blockly.Workspace) { varTypes.set(workspace, state as NonNullable<ReturnType<typeof varTypes.get>>); },
+  clear(workspace: Blockly.Workspace) { varTypes.delete(workspace); },
+});

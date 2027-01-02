@@ -2,7 +2,7 @@ import { randomGreeting } from "./greetings";
 export interface ProjectFile {
   id: string;
   name: string;
-  kind: "folder" | "js" | "bp" | "struct" | "ui" | "asset"; // bp=ビジュアルプログラミング, struct=構造体
+  kind: "folder" | "js" | "bp" | "struct" | "ui" | "sef" | "asset"; // bp=ビジュアルプログラミング, struct=構造体
   data?: string; // インポートしたファイル(data URL)
   blob?: string; // 保存先のID(storage.tsが使う)
   parent?: string;
