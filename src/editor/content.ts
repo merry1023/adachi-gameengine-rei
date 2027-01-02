@@ -1,3 +1,4 @@
+import { shortcutOf } from "./shortcuts";
 import { createLogView } from "./logview";
 import { mediaType, newScript, uniqueName, type ProjectFile } from "../core/files";
 import { button, confirmDialog, dialog, h } from "./dom";
@@ -6,6 +7,7 @@ import { listenAll } from "./windows";
 interface Options {
   files(): ProjectFile[];
   save(): void;
+  travel(redo: boolean): void;
   open(file: ProjectFile): void;
   jump(place: import("../runtime/player").ErrorPlace): void;
   usage(id: string): string;
@@ -18,7 +20,7 @@ export const FILE_DRAG = "application/x-egm-file";
 const MAX_IMPORT = 50 * 1024 * 1024;
 const ICONS = { image: "🖼️", audio: "🎵", video: "🎬", model: "🧊", text: "📄" };
 const icon = (f: ProjectFile) => {
-  if (f.kind !== "asset") return f.kind === "folder" ? "📁" : f.kind === "bp" ? "🧩" : f.kind === "struct" ? "🧱" : f.kind === "ui" ? "🪟" : "📜";
+  if (f.kind !== "asset") return f.kind === "folder" ? "📁" : f.kind === "bp" ? "🧩" : f.kind === "struct" ? "🧱" : f.kind === "ui" ? "🪟" : f.kind === "sef" ? "🎬" : "📜";
   const media = mediaType(f);
   return media ? ICONS[media] : "📄";
 };
@@ -49,7 +51,7 @@ export function createContent(o: Options) {
   };
   const unique = (name: string, self?: string) => uniqueName(o.files(), name, folder, self);
   const create = async (kind: ProjectFile["kind"]) => {
-    const [title, initial] = kind === "folder" ? ["新しいフォルダ", "新しいフォルダ"] : kind === "ui" ? ["新しいUIファイル", "HUD.ui"] : kind === "struct" ? ["新しい構造体ファイル", "Data.struct"] : [`新しい${kind}ファイル`, `script.${kind}`];
+    const [title, initial] = kind === "folder" ? ["新しいフォルダ", "新しいフォルダ"] : kind === "ui" ? ["新しいUIファイル", "HUD.ui"] : kind === "struct" ? ["新しい構造体ファイル", "Data.struct"] : kind === "sef" ? ["新しいシナリオファイル", "story.sef"] : [`新しい${kind}ファイル`, `script.${kind}`];
     let name = await ask(title, initial);
     if (!name) return;
     if (kind !== "folder" && !name.endsWith(`.${kind}`)) name += `.${kind}`;
@@ -62,7 +64,7 @@ export function createContent(o: Options) {
     for (const file of list) {
       if (file.size > MAX_IMPORT) { skipped.push(file.name); continue; }
       try {
-        const script = file.name.endsWith(".js") ? "js" : file.name.endsWith(".bp") ? "bp" : file.name.endsWith(".struct") ? "struct" : file.name.endsWith(".ui") ? "ui" : undefined;
+        const script = file.name.endsWith(".js") ? "js" : file.name.endsWith(".bp") ? "bp" : file.name.endsWith(".struct") ? "struct" : file.name.endsWith(".ui") ? "ui" : file.name.endsWith(".sef") ? "sef" : undefined;
         const body = script ? { code: await file.text() } : { data: await new Promise<string>((resolve, reject) => {
           const r = new FileReader();
           r.onload = () => resolve(r.result as string);
@@ -94,7 +96,7 @@ export function createContent(o: Options) {
     }
     const used = [...ids].map(o.usage).filter((u) => u !== "なし").join("、");
     if (!(await confirmDialog(`${targets.length > 1 ? `${targets.length}件` : `「${targets[0].name}」`}を削除しても大丈夫か。`,
-      h("p", {}, (targets.some((f) => f.kind === "folder") ? "中のファイルも削除します。" : "") + (used ? `使用中: ${used}。` : "") + "元に戻せません。")))) return;
+      h("p", {}, (targets.some((f) => f.kind === "folder") ? "中のファイルも削除します。" : "") + (used ? `使用中: ${used}。` : ""))))) return;
     const files = o.files();
     for (let i = files.length - 1; i >= 0; i--) if (ids.has(files[i].id)) files.splice(i, 1);
     picked.clear();
@@ -111,7 +113,7 @@ export function createContent(o: Options) {
     menu.style.left = `${Math.min(e.clientX, win.innerWidth - 170)}px`;
     menu.style.top = `${Math.min(e.clientY, win.innerHeight - menu.offsetHeight - 8)}px`;
   };
-  const newItems: [string, () => void][] = [["インポート", () => picker.click()], ["新しいjsファイル", () => create("js")], ["新しいbpファイル", () => create("bp")], ["新しい構造体ファイル", () => create("struct")], ["新しいUIファイル", () => create("ui")], ["新しいフォルダ", () => create("folder")]];
+  const newItems: [string, () => void][] = [["インポート", () => picker.click()], ["新しいjsファイル", () => create("js")], ["新しいbpファイル", () => create("bp")], ["新しい構造体ファイル", () => create("struct")], ["新しいUIファイル", () => create("ui")], ["新しいシナリオファイル(.sef)", () => create("sef")], ["新しいフォルダ", () => create("folder")]];
 
   const dropInto = (el: HTMLElement, parent?: string) => {
     el.ondragover = (e) => e.dataTransfer?.types.includes(FILE_DRAG) && e.preventDefault();
@@ -234,6 +236,11 @@ export function createContent(o: Options) {
   element.onkeydown = (e) => {
     e.stopPropagation(); // Deleteなどでオブジェクトが消えないように
     if (e.target instanceof HTMLInputElement || files.hidden) return;
+    const action = shortcutOf(e);
+    if (action === "undo" || action === "redo") {
+      e.preventDefault();
+      return o.travel(action === "redo");
+    }
     if ((e.ctrlKey || e.metaKey) && e.code === "KeyA") {
       e.preventDefault();
       grid.querySelectorAll<HTMLButtonElement>("button[data-id]").forEach((b) => picked.add(b.dataset.id!));

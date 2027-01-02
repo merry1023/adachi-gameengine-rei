@@ -1,7 +1,8 @@
 // ブロック(.bp)からJavaScriptへの一方通行の変換
 import * as Blockly from "blockly/core";
 import { javascriptGenerator as gen, Order } from "blockly/javascript";
-import { LOOPS } from "./blocks";
+import { convert } from "../core/variables";
+import { LOOPS, varTypes } from "./blocks";
 
 // 「秒待つ」を使うbpでは、関数をasyncにして呼び出し側で待つ
 let waiting = false;
@@ -63,7 +64,7 @@ function detach(run, ...args) {
 export function generate(workspace: Blockly.Workspace, mark = false) {
   gen.STATEMENT_PREFIX = mark ? "egmBlock = %1;\n" : null;
   gen.init(workspace);
-  waiting = workspace.getAllBlocks(false).some((b) => ["egm_wait", "egm_wait_until", "egm_wait_while", "egm_alert", "egm_permission", "egm_permission_ask"].includes(b.type) && b.isEnabled());
+  waiting = workspace.getAllBlocks(false).some((b) => ["egm_wait", "egm_scenario", "egm_wait_until", "egm_wait_while", "egm_alert", "egm_permission", "egm_permission_ask"].includes(b.type) && b.isEnabled());
   const starts: string[] = [], updates: { body: string; again: boolean }[] = [], events: [string, string, string][] = [], hits: [string, string][] = [];
   for (const block of workspace.getTopBlocks(true)) {
     if (!block.isEnabled()) continue;
@@ -77,7 +78,10 @@ export function generate(workspace: Blockly.Workspace, mark = false) {
   }
   const definitions = (gen as unknown as { definitions_: Record<string, string> }).definitions_;
   if (waiting) for (const key in definitions) if (key.startsWith("%")) definitions[key] = definitions[key].replace(/^function /m, "async function ");
-  const initial = workspace.getVariableMap().getAllVariables().map((v) => `${gen.getVariableName(v.getId())} = 0;\n`).join("");
+  const initial = workspace.getVariableMap().getAllVariables().map((v) => {
+    const typed = varTypes.get(workspace)?.[v.getId()];
+    return `${gen.getVariableName(v.getId())} = ${JSON.stringify(typed ? convert(typed.value, typed.type) : 0)};\n`;
+  }).join("");
   const enter = "obj = o; game = g;";
   // 待つ場合は、イベントのブロックごとに別々に進める。毎フレームは、チェックがなければ前の回が終わるまで次を始めない
   const startBody = waiting

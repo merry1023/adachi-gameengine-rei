@@ -6,7 +6,7 @@ export const NODE_TYPES = {
   check: "チェックボックス", toggle: "スイッチ", slider: "スライダー", stepper: "数の増減", select: "プルダウン", radio: "ラジオボタン", color: "色選び", stars: "星の評価",
   gauge: "ゲージ", ring: "円ゲージ", time: "時間表示",
   rect: "正方形", circle: "円", triangle: "三角形", star: "星", line: "線",
-  keybutton: "タッチボタン", stick: "タッチスティック", volume: "音量設定", lod: "LOD設定",
+  keybutton: "タッチボタン", stick: "タッチスティック", volume: "音量設定", lod: "LOD設定", instancing: "まとめ描き設定", quality: "画質設定",
 } as const;
 export type NodeType = keyof typeof NODE_TYPES;
 export const ACTIONS = { "": "なし(スクリプトで使う)", change: "UIを切り替える", show: "UIを重ねて表示", close: "UIを閉じる", back: "前のUIに戻る", restart: "最初からやり直す", fullscreen: "全画面表示を切り替える" } as const;
@@ -84,6 +84,8 @@ const DEFAULTS: Partial<Record<NodeType, Partial<UiNode>>> = {
   stick: { w: 200, h: 200, fill: "#94a3b8", key: "wasd", opacity: 0.8 },
   volume: { w: 420, h: 280, fill: "#2563eb", radius: 12, size: 24 },
   lod: { w: 420, h: 200, fill: "#1e293b", radius: 12, size: 24 },
+  instancing: { w: 420, h: 140, fill: "#1e293b", radius: 12, size: 24 },
+  quality: { w: 420, h: 140, fill: "#1e293b", radius: 12, size: 24 },
 };
 
 export function newNode(type: NodeType, name: string): UiNode {

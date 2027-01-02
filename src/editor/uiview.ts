@@ -536,7 +536,7 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
         field("揃え", choice(n.align, [["left", "左"], ["center", "中央"], ["right", "右"]], (v) => set({ align: v as UiNode["align"] })))] : []),
       ...(["message", "panel", "check", "toggle", "slider", "stepper", "color", "ring", "time", "keybutton"].includes(n.type)
         ? [field("文字({変数名}で値を表示)", h("textarea", { value: n.text, rows: 2, onchange: (e: Event) => set({ text: (e.target as HTMLTextAreaElement).value }) }))] : []),
-      ...(["message", "panel", "check", "toggle", "slider", "stepper", "select", "radio", "color", "ring", "time", "keybutton", "volume", "lod"].includes(n.type)
+      ...(["message", "panel", "check", "toggle", "slider", "stepper", "select", "radio", "color", "ring", "time", "keybutton", "volume", "lod", "instancing", "quality"].includes(n.type)
         ? [num("文字の大きさ", "size", 1), colorInput("文字の色", "color"), check("太字", n.bold, (v) => set({ bold: v }))] : []),
       ...(n.type === "stars" ? [num("星の大きさ", "size", 1)] : []),
       ...(n.type === "select" || n.type === "radio" ? [field("選択肢(1行に1つ)", h("textarea", { value: n.options, rows: 4, onchange: (e: Event) => set({ options: (e.target as HTMLTextAreaElement).value }) })),

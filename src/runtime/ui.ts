@@ -1,6 +1,7 @@
 // UIの描画(エディタと再生で共通)と、ゲーム中のUI操作
 import type { ProjectFile } from "../core/files";
 import { DEFAULT_LOD, type LodControl } from "../core/lod";
+import { QUALITY_LEVELS, type InstancingControl, type QualityControl } from "../core/perf";
 import { PARTS, type PartActions } from "./uiparts";
 import { choiceOf, fill, fitRect, inputText, isOn, numberOf, parseUi, uiName, VALUE_TYPES, type Layer, type Size, type UiDoc, type UiNode } from "../core/ui";
 
@@ -62,48 +63,62 @@ export function renderNode(n: UiNode, c: Size, files: ProjectFile[], vars: Recor
   const part = PARTS[n.type];
   if (part?.accent) Object.assign(face.style, { background: "transparent", border: "none" });
   part?.build(box, n);
-  if (n.type === "lod") box.append(lodPanel(n));
+  if (isSettings(n.type)) box.append(settingsPanel(n));
   update(box, n, vars);
   return box;
 }
 
-/** ゲーム中にLODを切り替える設定の部品。値はdata-lodの名前で game.lod とつなぐ */
-function lodPanel(n: UiNode) {
+// ゲーム中に画質まわりを切り替える設定の部品。値は game.lod・game.instancing・game.quality とつなぐ
+export interface PerfControls { lod: LodControl; instancing: InstancingControl; quality: QualityControl }
+type Row = [string, string, "check" | "number" | "level", number | boolean];
+const SETTINGS: Record<keyof PerfControls, Row[]> = {
+  lod: [["遠くのモデルを軽くする", "enabled", "check", true], ["中距離になる距離(㍍)", "near", "number", DEFAULT_LOD.distances[0]],
+    ["遠距離になる距離(㍍)", "far", "number", DEFAULT_LOD.distances[1]]],
+  instancing: [["同じ物をまとめて描く", "enabled", "check", true], ["まとめる個数(以上)", "min", "number", 10]],
+  quality: [["画質を自動で調整する", "auto", "check", true], ["画質", "level", "level", 0]],
+};
+const isSettings = (type: string): type is keyof PerfControls => Object.hasOwn(SETTINGS, type);
+
+function settingsPanel(n: UiNode) {
   const panel = el({
     position: "absolute", inset: "0", boxSizing: "border-box", padding: "12px 16px", overflow: "hidden", display: "flex", flexDirection: "column",
     justifyContent: "space-evenly", color: n.color, fontSize: `${n.size}px`, fontWeight: n.bold ? "700" : "400", fontFamily: "system-ui, sans-serif",
   });
-  const row = (label: string, key: "enabled" | "near" | "far", value: number | boolean) => {
+  for (const [label, key, kind, value] of SETTINGS[n.type as keyof PerfControls]) {
     const line = el({ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }, "label");
-    const input = el({ font: "inherit", margin: "0" }, "input") as HTMLInputElement;
-    input.dataset.lod = key;
-    if (typeof value === "boolean") {
+    const input = el({ font: "inherit", margin: "0" }, kind === "level" ? "select" : "input") as HTMLInputElement;
+    input.dataset.setting = key;
+    // エディタ側のスタイルを受け継いで白地に白文字にならないように、色を決めておく
+    const colors = { color: "#111827", background: "#ffffff" };
+    if (kind === "check") {
       input.type = "checkbox";
-      input.checked = value;
+      input.checked = !!value;
       Object.assign(input.style, { width: "1em", height: "1em" });
-    } else {
+    } else if (kind === "number") {
       input.type = "number";
       input.min = "0";
       input.value = String(value);
-      // エディタ側のスタイルを受け継いで白地に白文字にならないように、色を決めておく
-      Object.assign(input.style, { width: "5em", color: "#111827", background: "#ffffff" });
+      Object.assign(input.style, { width: "5em", ...colors });
+    } else {
+      input.append(...QUALITY_LEVELS.map((q, i) => Object.assign(el({}, "option"), { value: String(i), textContent: q.name })));
+      input.value = String(value);
+      Object.assign(input.style, { width: "5em", ...colors });
     }
     const text = el({}, "span");
     text.textContent = label;
     line.append(text, input);
-    return line;
-  };
-  panel.append(row("遠くのモデルを軽くする", "enabled", true),
-    row("中距離になる距離(㍍)", "near", DEFAULT_LOD.distances[0]), row("遠距離になる距離(㍍)", "far", DEFAULT_LOD.distances[1]));
+    panel.append(line);
+  }
   return panel;
 }
 
-/** スクリプトから変えた値を表示に反映する。入力中の欄は書き換えない */
-function syncLod(box: HTMLElement, lod: LodControl) {
-  for (const input of box.querySelectorAll<HTMLInputElement>("[data-lod]")) {
-    const key = input.dataset.lod as "enabled" | "near" | "far";
-    if (key === "enabled") input.checked = lod.enabled;
-    else if (document.activeElement !== input && input.value !== String(lod[key])) input.value = String(lod[key]);
+const inputsOf = (box: HTMLElement) => box.querySelectorAll<HTMLInputElement>("[data-setting]");
+/** スクリプトや自動調整で変わった値を表示に反映する。入力中の欄は書き換えない */
+function syncSettings(box: HTMLElement, control: Record<string, unknown>) {
+  for (const input of inputsOf(box)) {
+    const value = control[input.dataset.setting!];
+    if (input.type === "checkbox") input.checked = !!value;
+    else if (document.activeElement !== input && input.value !== String(value)) input.value = String(value);
   }
 }
 
@@ -139,7 +154,7 @@ export function renderLayer(layer: Layer, screen: Size, files: ProjectFile[], ma
       const box = renderNode(n, c, files, vars);
       const fit = from && fitRect(n, from, c);
       if (fit) Object.assign(box.style, { left: `${fit.left}px`, top: `${fit.top}px`, width: `${fit.width}px`, height: `${fit.height}px` });
-      box.style.pointerEvents = n.type === "button" || n.type === "input" || n.type === "lod" || PARTS[n.type]?.touch ? "auto" : "none";
+      box.style.pointerEvents = n.type === "button" || n.type === "input" || isSettings(n.type) || PARTS[n.type]?.touch ? "auto" : "none";
       made?.(n, box);
       parent.append(box);
       add(box, n.id, { width: fit?.width ?? n.w, height: fit?.height ?? n.h }, from && { width: n.w, height: n.h });
@@ -154,7 +169,7 @@ const PROPS = ["text", "value", "max", "visible", "color", "fill"] as const;
 interface Screen { id: string; name: string; doc: UiDoc; hidden: Set<string> }
 
 export function createGameUi(data: { files: ProjectFile[]; screen: Size; attached: string[] }, vars: Record<string, unknown>,
-  actions: { restart(): void; error(text: string): void; key(code: string, down: boolean): void; volume: PartActions["volume"] }, lod: LodControl) {
+  actions: { restart(): void; error(text: string): void; key(code: string, down: boolean): void; volume: PartActions["volume"] }, perf: PerfControls) {
   const held = new Set<string>(); // タッチ部品で押しているキー
   const key = (code: string, down: boolean) => {
     if (down === held.has(code)) return;
@@ -352,12 +367,13 @@ export function createGameUi(data: { files: ProjectFile[]; screen: Size; attache
           });
           part.sync?.(box, n, vars);
         }
-        if (n.type === "lod") {
-          syncLod(box, lod);
-          for (const input of box.querySelectorAll<HTMLInputElement>("[data-lod]")) input.onchange = () => {
-            const key = input.dataset.lod as "enabled" | "near" | "far";
-            if (key === "enabled") lod.enabled = input.checked;
-            else if (input.value !== "") lod[key] = Number(input.value);
+        if (isSettings(n.type)) {
+          const control = perf[n.type] as unknown as Record<string, unknown>;
+          syncSettings(box, control);
+          for (const input of inputsOf(box)) input.onchange = () => {
+            const key = input.dataset.setting!;
+            if (input.type === "checkbox") control[key] = input.checked;
+            else if (input.value !== "") control[key] = Number(input.value);
             input.blur(); // 直した値を表示し、操作キーをゲームに返す
           };
         }
@@ -401,7 +417,7 @@ export function createGameUi(data: { files: ProjectFile[]; screen: Size; attache
       }
       if (dirty) draw();
       else for (const { n, box } of nodes.values()) {
-        if (n.type === "lod") syncLod(box, lod);
+        if (isSettings(n.type)) syncSettings(box, perf[n.type] as unknown as Record<string, unknown>);
         else if (n.type === "volume") {
           // スクリプトで変えた音量もつまみに反映する
           for (const input of box.querySelectorAll("input")) if (document.activeElement !== input) input.value = String(actions.volume(input.dataset.part!));

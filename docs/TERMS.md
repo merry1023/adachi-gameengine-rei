@@ -161,3 +161,6 @@
 | 通知(先に許可が必要) | `game.notify(文字)` |
 | URLを新しいタブで開く | `game.openUrl("https://...")` |
 | 許可を求める | `await game.requestPermission("notification")`(popup / fullscreen) |
+
+## シナリオ(.sef)
+コンテンツウィンドウで作る。再生は `await game.scenario.play("story.sef")`、停止は `game.scenario.stop()`。操作・イベント駆動形式はクリック・Space・Enterで進み、タイムライン形式は指定秒数で進む。

@@ -1,5 +1,7 @@
 // 🐾STAND Engine-零用のブロックと、そのJavaScriptへの変換
+import type { VariableType } from "../core/variables";
 import { OBJECT_KINDS } from "../core/objectkinds";
+import { TEMPLATES } from "../core/templates";
 import { FONTS } from "../core/scene";
 import { SYNC_HINTS } from "../core/hints";
 import * as Blockly from "blockly/core";
@@ -31,6 +33,10 @@ const xyz = (type: string, head: string, tail: string, unit = "") => ({
   colour: 210, ...statement,
 });
 
+/** テンプレートの出来事(名前で指定する) */
+const TEMPLATE_EVENTS = Object.values(TEMPLATES).flatMap((t) => Object.values(t.events).map((label) => [`${t.label}: ${label}`, label]));
+const TEMPLATE_PROPS = [...new Map(Object.values(TEMPLATES).flatMap((t) => t.fields.map((f): [string, string[]] => [f.key, [`${t.label}の${f.label}`, f.key]]))).values()];
+
 /** game.create で作れる種類 */
 const CREATABLE = [["立方体", "box"], ["球", "sphere"], ["円柱", "cylinder"], ["円錐", "cone"], ["三角錐", "pyramid"], ["平面", "plane"],
   ...Object.entries(OBJECT_KINDS).map(([id, kind]) => [kind.label, id])];
@@ -60,6 +66,18 @@ Blockly.common.defineBlocksWithJsonArray([
   { type: "egm_lod_enable", message0: "遠くのモデルを軽くする(LOD)を %1", args0: [dropdown("ON", [["ON", "true"], ["OFF", "false"]])], colour: 260, ...statement },
   { type: "egm_lod_set", message0: "LODの %1 になる距離を %2 ㍍にする", args0: [dropdown("KEY", [["中距離", "near"], ["遠距離", "far"]]), value("VALUE", "Number")], colour: 260, ...statement },
   { type: "egm_lod_get", message0: "LODの %1", args0: [dropdown("KEY", [["中距離になる距離", "near"], ["遠距離になる距離", "far"], ["ONかどうか", "enabled"]])], output: null, colour: 260 },
+  { type: "egm_inst_enable", message0: "同じ物をまとめて描く(インスタンシング)を %1", args0: [dropdown("ON", [["ON", "true"], ["OFF", "false"]])], colour: 260, ...statement },
+  { type: "egm_inst_min", message0: "まとめて描く個数を %1 個以上にする", args0: [value("VALUE", "Number")], colour: 260, ...statement },
+  { type: "egm_inst_get", message0: "インスタンシングの %1", args0: [dropdown("KEY", [["ONかどうか", "enabled"], ["まとめる個数", "min"]])], output: null, colour: 260 },
+  { type: "egm_quality_auto", message0: "画質の自動調整を %1", args0: [dropdown("ON", [["ON", "true"], ["OFF", "false"]])], colour: 260, ...statement },
+  { type: "egm_quality_level", message0: "画質を %1 にする", args0: [dropdown("LEVEL", [["最高", "0"], ["高", "1"], ["中", "2"], ["低", "3"]])], colour: 260, ...statement },
+  { type: "egm_quality_get", message0: "画質の %1", args0: [dropdown("KEY", [["段階(0が最高)", "level"], ["自動調整がONかどうか", "auto"]])], output: null, colour: 260 },
+  { type: "egm_scenario", message0: "シナリオ %1 を再生して終わるまで待つ", args0: [value("NAME", "String")], colour: 45, ...statement },
+  { type: "egm_template_on", message0: "%1 で %2 が起きたら %3 %4", args0: [target, dropdown("EVENT", TEMPLATE_EVENTS), { type: "input_dummy" }, { type: "input_statement", name: "DO" }], colour: 120, previousStatement: null, nextStatement: null },
+  { type: "egm_template_door", message0: "ドア %1 を %2", args0: [target, dropdown("DO", [["開く", "open"], ["閉じる", "close"]])], colour: 120, ...statement },
+  { type: "egm_template_damage", message0: "%1 に %2 のダメージ", args0: [target, value("N", "Number")], colour: 120, ...statement },
+  { type: "egm_template_set", message0: "%1 の %2 を %3 にする", args0: [target, dropdown("KEY", TEMPLATE_PROPS), value("VALUE")], colour: 120, ...statement },
+  { type: "egm_template_get", message0: "%1 の %2", args0: [target, dropdown("KEY", TEMPLATE_PROPS)], output: null, colour: 120, inputsInline: true },
   { type: "egm_alert", message0: "アラート %1 を表示して閉じるまで待つ", args0: [value("TEXT")], colour: 45, ...statement },
   { type: "egm_notify", message0: "通知 %1 を送る", args0: [value("TEXT")], colour: 45, ...statement },
   { type: "egm_open_url", message0: "URL %1 を新しいタブで開く", args0: [value("TEXT", "String")], colour: 45, ...statement },
@@ -120,6 +138,18 @@ gen.forBlock["egm_counter_reset"] = (b) => `game.counter.reset(${name(b)});\n`;
 gen.forBlock["egm_lod_enable"] = (b) => `game.lod.enabled = ${b.getFieldValue("ON")};\n`;
 gen.forBlock["egm_lod_set"] = (b) => `game.lod.${b.getFieldValue("KEY")} = ${arg(b, "VALUE", "15")};\n`;
 gen.forBlock["egm_lod_get"] = (b) => [`game.lod.${b.getFieldValue("KEY")}`, Order.MEMBER];
+gen.forBlock["egm_inst_enable"] = (b) => `game.instancing.enabled = ${b.getFieldValue("ON")};\n`;
+gen.forBlock["egm_inst_min"] = (b) => `game.instancing.min = ${arg(b, "VALUE", "10")};\n`;
+gen.forBlock["egm_inst_get"] = (b) => [`game.instancing.${b.getFieldValue("KEY")}`, Order.MEMBER];
+gen.forBlock["egm_quality_auto"] = (b) => `game.quality.auto = ${b.getFieldValue("ON")};\n`;
+gen.forBlock["egm_quality_level"] = (b) => `game.quality.level = ${b.getFieldValue("LEVEL")};\n`;
+gen.forBlock["egm_quality_get"] = (b) => [`game.quality.${b.getFieldValue("KEY")}`, Order.MEMBER];
+gen.forBlock["egm_scenario"] = (b) => `await game.scenario.play(${name(b)});\nloops = 0;\n`;
+gen.forBlock["egm_template_on"] = (b) => `game.template.on(${arg(b, "T", "obj")}, ${field(b, "EVENT")}, ${later(b)});\n`;
+gen.forBlock["egm_template_door"] = (b) => `game.template.${b.getFieldValue("DO")}(${arg(b, "T", "obj")});\n`;
+gen.forBlock["egm_template_damage"] = (b) => `game.template.damage(${arg(b, "T", "obj")}, ${arg(b, "N", "1")});\n`;
+gen.forBlock["egm_template_set"] = (b) => `game.template.set(${arg(b, "T", "obj")}, ${field(b, "KEY")}, ${arg(b, "VALUE", "''")});\n`;
+gen.forBlock["egm_template_get"] = (b) => [`game.template.get(${arg(b, "T", "obj")}, ${field(b, "KEY")})`, Order.FUNCTION_CALL];
 gen.forBlock["egm_alert"] = (b) => `await game.alert(${arg(b, "TEXT", "''")});\nloops = 0;\n`;
 gen.forBlock["egm_notify"] = (b) => `game.notify(${arg(b, "TEXT", "''")});\n`;
 gen.forBlock["egm_open_url"] = (b) => `game.openUrl(${arg(b, "TEXT", "''")});\n`;
@@ -342,3 +372,15 @@ Blockly.common.defineBlocksWithJsonArray([
 ]);
 gen.forBlock["egm_key_name"] = (b) => [`'${b.getFieldValue("KEY")}'`, Order.ATOMIC];
 gen.forBlock["egm_button_name"] = (b) => [`'${b.getFieldValue("BUTTON")}'`, Order.ATOMIC];
+
+// 「変数」ジャンルの変数の型と初期値。Blocklyの変数とは別に、IDごとに保存する
+export const varTypes = new WeakMap<Blockly.Workspace, Record<string, { type: VariableType; value: number | string | boolean }>>();
+Blockly.serialization.registry.register("egmVarTypes", {
+  priority: 90,
+  save(workspace: Blockly.Workspace) {
+    const kept = Object.entries(varTypes.get(workspace) ?? {}).filter(([id]) => workspace.getVariableMap().getVariableById(id));
+    return kept.length ? Object.fromEntries(kept) : null;
+  },
+  load(state, workspace: Blockly.Workspace) { varTypes.set(workspace, state as NonNullable<ReturnType<typeof varTypes.get>>); },
+  clear(workspace: Blockly.Workspace) { varTypes.delete(workspace); },
+});

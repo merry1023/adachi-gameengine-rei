@@ -1,4 +1,5 @@
 import { kindOf } from "../core/objectkinds";
+import { applyLight } from "./lights";
 import * as THREE from "three";
 import { clone as cloneModel } from "three/addons/utils/SkeletonUtils.js";
 import type { ProjectFile } from "../core/files";
@@ -117,6 +118,7 @@ export function applyObject(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile
   mesh.rotation.set(x, y, z);
   mesh.scale.set(...o.scale);
   applyAppearance(mesh, o, files, editor);
+  applyLight(mesh, o);
 }
 
 // 同じ画像を何個置いても、読み込みとGPUへの転送は1回にする

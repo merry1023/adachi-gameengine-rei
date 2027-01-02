@@ -1,8 +1,9 @@
 // インスペクタの、テキストと面の画像・動画の欄
-import { parseValue, type ObjectKind } from "../core/objectkinds";
+import { parseValue, type KindValue, type ObjectKind } from "../core/objectkinds";
 import { fontPicker } from "./fontpicker";
 import { mediaType, type ProjectFile } from "../core/files";
 import { ALIGNS, FACES, SHAPE_FACES, type Face, type SceneObject, type Shape, type TextData, TEXT_DEFAULTS } from "../core/scene";
+import { toMeters, toShown, unitMark } from "./units";
 import { FILE_DRAG } from "./content";
 import { h } from "./dom";
 
@@ -100,22 +101,29 @@ export function faceFields(o: SceneObject, files: ProjectFile[], patch: Change) 
 
 /** 増やした種類の欄を、定義から作る */
 export function kindFields(o: SceneObject, kind: ObjectKind, patch: Change, redraw: () => void) {
-  return kind.fields.map((field) => {
-    const value = o.data![field.key];
+  return dataFields(kind.fields, o.data!, (data) => patch({ data }), redraw);
+}
+
+/** 定義した欄の一覧。inverted の付いたチェックは、表示だけ逆にする */
+export function dataFields(fields: (ObjectKind["fields"][number] & { inverted?: boolean })[], data: Record<string, KindValue>,
+  change: (data: Record<string, KindValue>) => void, redraw: () => void) {
+  return fields.map((field) => {
+    const value = data[field.key];
     const set = (next: unknown) => {
       const parsed = parseValue(field, next);
       if (parsed === undefined) redraw();
-      else patch({ data: { ...o.data, [field.key]: parsed } });
+      else change({ ...data, [field.key]: parsed });
     };
-    if (field.type === "boolean") return check(field.label, value === true, set);
+    if (field.type === "boolean") return check(field.label, (value === true) !== !!field.inverted, (on) => set(on !== !!field.inverted));
     if (field.type === "choice") {
       const select = h("select", {}, ...Object.entries(field.options).map(([v, label]) => h("option", { value: v }, label)));
       select.value = String(value);
       select.onchange = () => set(select.value);
       return h("label", {}, field.label, select);
     }
-    const input = h("input", { type: field.type, value: String(value), ...(field.type === "number" ? { step: "any" } : {}) });
-    input.onchange = () => set(input.value);
-    return h("label", {}, field.label, input);
+    const length = field.type === "number" && !!field.length;
+    const input = h("input", { type: field.type, value: String(length ? toShown(value as number) : value), ...(field.type === "number" ? { step: "any" } : {}) });
+    input.onchange = () => set(length && input.value !== "" ? toMeters(Number(input.value)) : input.value);
+    return h("label", {}, field.label, length ? h("span", { className: "unit" }, input, unitMark()) : input);
   });
 }
