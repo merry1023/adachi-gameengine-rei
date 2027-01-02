@@ -1,4 +1,5 @@
 // 🐾STAND Engine-零用のブロックと、そのJavaScriptへの変換
+import type { VariableType } from "../core/variables";
 import { OBJECT_KINDS } from "../core/objectkinds";
 import { FONTS } from "../core/scene";
 import { SYNC_HINTS } from "../core/hints";
@@ -343,3 +344,15 @@ Blockly.common.defineBlocksWithJsonArray([
 ]);
 gen.forBlock["egm_key_name"] = (b) => [`'${b.getFieldValue("KEY")}'`, Order.ATOMIC];
 gen.forBlock["egm_button_name"] = (b) => [`'${b.getFieldValue("BUTTON")}'`, Order.ATOMIC];
+
+// 「変数」ジャンルの変数の型と初期値。Blocklyの変数とは別に、IDごとに保存する
+export const varTypes = new WeakMap<Blockly.Workspace, Record<string, { type: VariableType; value: number | string | boolean }>>();
+Blockly.serialization.registry.register("egmVarTypes", {
+  priority: 90,
+  save(workspace: Blockly.Workspace) {
+    const kept = Object.entries(varTypes.get(workspace) ?? {}).filter(([id]) => workspace.getVariableMap().getVariableById(id));
+    return kept.length ? Object.fromEntries(kept) : null;
+  },
+  load(state, workspace: Blockly.Workspace) { varTypes.set(workspace, state as NonNullable<ReturnType<typeof varTypes.get>>); },
+  clear(workspace: Blockly.Workspace) { varTypes.delete(workspace); },
+});

@@ -1,7 +1,7 @@
 // オブジェクト一覧の下の管理ウィンドウ(変数・レベル)
 import { convert, VARIABLE_TYPES, type Variable, type VariableType } from "../core/variables";
 import { button, confirmDialog, h } from "./dom";
-import { addBpVariable, addJsVariable, isIdentifier, jsLiteral, renameBpVariable, renameJsVariable, scriptVariables, setJsValue, type Scope } from "./scriptvars";
+import { addBpVariable, addJsVariable, bpValue, isIdentifier, jsLiteral, renameBpVariable, renameJsVariable, scriptVariables, setBpValue, setJsValue, type Scope } from "./scriptvars";
 
 interface Options {
   globals(): Variable[];
@@ -71,7 +71,7 @@ export function createManager(o: Options, levelPane: HTMLElement) {
     while (taken.includes(`変数${n}`)) n++;
     return `変数${n}`;
   };
-  /** ファイル内の変数(jsは値と型も編集できる) */
+  /** ファイル内の変数。値と型も編集できる(jsは値を直接書いてあるものだけ) */
   const fileRow = (kind: string, code: string, current: string) => {
     const name = h("input", { value: current, ariaLabel: "変数名", maxLength: 40 });
     name.onchange = async () => {
@@ -84,9 +84,9 @@ export function createManager(o: Options, levelPane: HTMLElement) {
       }
       await o.edit(() => changed);
     };
-    const literal = kind === "js" ? jsLiteral(code, current) : undefined;
+    const literal = kind === "js" ? jsLiteral(code, current) : bpValue(code, current);
     if (!literal) return h("div", { className: "var-row" }, name, h("small", {}, kind === "js" ? "ファイル内(値は式)" : "ファイル内"));
-    const set = (type: VariableType, value: string | number | boolean) => void o.edit((c) => setJsValue(c, current, type, value));
+    const set = (type: VariableType, value: string | number | boolean) => void o.edit((c) => (kind === "js" ? setJsValue : setBpValue)(c, current, type, value));
     const type = select(literal.type, VARIABLE_TYPES, (t) => set(t as VariableType, convert(literal.value, t as VariableType)), "型");
     let value: HTMLElement;
     if (literal.type === "boolean") value = select(literal.value, { false: "偽", true: "真" }, (x) => set("boolean", x === "true"), "値");

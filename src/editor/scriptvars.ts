@@ -118,3 +118,20 @@ export function renameBpVariable(code: string, from: string, to: string) {
   for (const v of data.variables ?? []) if (v.name === from) v.name = to;
   return JSON.stringify(data);
 }
+
+/** bpの変数の型と初期値。決めていない変数は、数値の0で始まる */
+export function bpValue(code: string, name: string): { type: "number" | "string" | "boolean"; value: string } | undefined {
+  try {
+    const data = JSON.parse(code);
+    const id = data.variables?.find((v: { name: string }) => v.name === name)?.id;
+    if (!id) return;
+    const typed = data.egmVarTypes?.[id];
+    return typed ? { type: typed.type, value: String(typed.value) } : { type: "number", value: "0" };
+  } catch { return; }
+}
+export function setBpValue(code: string, name: string, type: "number" | "string" | "boolean", value: string | number | boolean) {
+  const data = JSON.parse(code);
+  const id = data.variables?.find((v: { name: string }) => v.name === name)?.id;
+  if (id) (data.egmVarTypes ??= {})[id] = { type, value };
+  return JSON.stringify(data);
+}
