@@ -4,6 +4,7 @@ import { createScenarioView } from "./scenarioview";
 import { createHistory, type Step } from "./history";
 import { lodSettings, type MeshLod } from "../core/lod";
 import { kindOf, OBJECT_KINDS } from "../core/objectkinds";
+import { createTemplate, templateOf, TEMPLATES } from "../core/templates";
 import { renameInBp, renameInJs, renameInUi } from "../core/rename";
 import { createOutliner } from "./outliner";
 import { showStash } from "./stash";
@@ -12,7 +13,7 @@ import { createManager } from "./manager";
 import { showFavorites } from "./favorites";
 import { createCamera, createObject, createText, createKindObject, nextCameraNo, isSceneObject, isShape, SHAPES, type SceneObject, type Shape, type Vec3 } from "../core/scene";
 import { ancestors, canBeMaster, cleanMasters, generation, setMaster, withMaids } from "../core/hierarchy";
-import { faceFields, textFields, kindFields } from "./fields";
+import { faceFields, textFields, kindFields, dataFields } from "./fields";
 import { showAssetCheck, showUsage, type AssetContext } from "./assets";
 import { applySettings } from "./pastesettings";
 import { references, replaceAsset } from "../core/refs";
@@ -204,6 +205,10 @@ export function createEditor(project: Project) {
   };
   const addKind = (type: string) => {
     const o = numbered(createKindObject(type));
+    commit([...objects, o], [o.id]);
+  };
+  const addTemplate = (type: string) => {
+    const o = numbered({ ...createObject("box"), name: TEMPLATES[type].label, template: createTemplate(type) });
     commit([...objects, o], [o.id]);
   };
   const addText = () => {
@@ -485,8 +490,9 @@ export function createEditor(project: Project) {
 
   const adder = h("select", { ariaLabel: "オブジェクトを追加" }, h("option", { value: "" }, "＋ 追加"), h("option", { value: "camera" }, "カメラ"), h("option", { value: "text" }, "テキスト"),
     ...Object.entries(OBJECT_KINDS).map(([id, kind]) => h("option", { value: `kind:${id}` }, kind.label)),
-    ...Object.entries(SHAPES).map(([value, label]) => h("option", { value }, label)));
-  adder.onchange = () => { if (adder.value === "camera") addCamera(); else if (adder.value === "text") addText(); else if (adder.value.startsWith("kind:")) addKind(adder.value.slice(5)); else add(adder.value as Shape); adder.value = ""; };
+    ...Object.entries(SHAPES).map(([value, label]) => h("option", { value }, label)),
+    h("optgroup", { label: "テンプレート" }, ...Object.entries(TEMPLATES).map(([id, t]) => h("option", { value: `template:${id}` }, t.label))));
+  adder.onchange = () => { if (adder.value.startsWith("template:")) addTemplate(adder.value.slice(9)); else if (adder.value === "camera") addCamera(); else if (adder.value === "text") addText(); else if (adder.value.startsWith("kind:")) addKind(adder.value.slice(5)); else add(adder.value as Shape); adder.value = ""; };
 
   /** 付けてあるbpをjsに変換する。失敗した場合は、再生画面のログにエラーを出す */
   const setUi = (key: "level" | "global", ids: string[]) => {
@@ -836,9 +842,20 @@ export function createEditor(project: Project) {
             h("input", { type: "checkbox", checked: o.instancing !== false, onchange: () => patch(o.id, { instancing: o.instancing === false ? undefined : false }) }),
             "インスタンシングを適用する")] : []),
           ...(isShape(o.type) ? [faceFields(o, files, (change) => patch(o.id, change))] : [])]),
+      ...(o.type === "camera" || o.type === "sound" ? [] : [templateFields(o)]),
       attachBox("スクリプト", o.scripts ?? [], files, (scripts) => patch(o.id, { scripts })),
       memoField("制作メモ", o.memo, (memo) => patch(o.id, { memo })),
       h("div", { className: "row" }, button("設定をコピー", copySettings), ...(copied ? [button("設定を貼り付け", pasteSettings)] : [])), actions);
+  }
+
+  /** テンプレートの選択と、その設定 */
+  function templateFields(o: SceneObject) {
+    const select = h("select", {}, h("option", { value: "" }, "なし"), ...Object.entries(TEMPLATES).map(([id, t]) => h("option", { value: id }, t.label)));
+    select.value = o.template?.type ?? "";
+    select.onchange = () => patch(o.id, { template: select.value ? createTemplate(select.value) : undefined });
+    const template = templateOf(o.template?.type);
+    return h("fieldset", { className: "template" }, h("legend", {}, "テンプレート"), h("label", {}, "機能", select),
+      ...(template ? dataFields(template.fields, o.template!.data, (data) => patch(o.id, { template: { type: o.template!.type, data } }), render) : []));
   }
 
   const outliner = createOutliner({
@@ -1109,6 +1126,7 @@ export function createEditor(project: Project) {
     ...Object.entries(SHAPES).map(([type, label]): [string, () => void] => [`追加 > ${label}`, () => { show(); add(type as Shape); }]),
     ["追加 > カメラ", () => { show(); addCamera(); }],
     ["追加 > テキスト", () => { show(); addText(); }],
+    ...Object.entries(TEMPLATES).map(([id, t]): [string, () => void] => [`追加 > テンプレート > ${t.label}`, () => { show(); addTemplate(id); }]),
     ...Object.entries(OBJECT_KINDS).map(([id, kind]): [string, () => void] => [`追加 > ${kind.label}`, () => { show(); addKind(id); }]),
     ["レベル > 追加", () => void addLevel()],
     ...project.levels.filter((l) => l !== level).map((l): [string, () => void] => [`レベル > 「${l.name}」を開く`, () => { openLevel(l); show(); }]),

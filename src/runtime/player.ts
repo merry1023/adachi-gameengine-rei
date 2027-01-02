@@ -18,6 +18,7 @@ import { createStruct } from "../core/struct";
 import { RICKROLL_URL } from "../core/recommended";
 import { createFlowLog } from "./flowlog";
 import { createGameApi } from "./api";
+import { createTemplates } from "./templates";
 
 import { createGameUi } from "./ui";
 
@@ -170,6 +171,20 @@ async function run(data: GameData) {
     }
   };
   data.objects.forEach((o, i) => register(o, meshes[i]));
+  const ray = new THREE.Raycaster();
+  const templates = createTemplates({
+    sources,
+    clone: (obj) => game.clone(obj as THREE.Mesh),
+    destroy: (obj) => destroy(obj),
+    count: (name, n) => void game.counter.add(name, n),
+    pressed: (code) => input.isPressed(code),
+    clicked: (obj) => {
+      if (!input.isPressed("Mouse0")) return false;
+      ray.setFromCamera(new THREE.Vector2(input.mouse.nx, input.mouse.ny), camera);
+      return ray.intersectObject(obj, true).length > 0;
+    },
+    error: (text) => send("error", text),
+  });
 
   // 再生中の生成と削除。増えすぎて固まらないように上限を付ける
   const LIMIT = data.lastOrder ?? 20001; // 打ち止め
@@ -357,6 +372,8 @@ async function run(data: GameData) {
     trial: () => send("trial"),
     abeHiroshi: () => send("abe"),
     scenario: createScenarioPlayer(data.files, (): any => game),
+    /** テンプレートの出来事と設定: on・get・set・open・close・damage */
+    get template() { return templates.api; },
     /** 名前ごとのカウンター。レベルを移動しても残る */
     counter: {
       get: (name: unknown) => counters.get(String(name)) ?? 0,
@@ -502,6 +519,7 @@ async function run(data: GameData) {
       if (o.type === "model") updateLod(mesh, camera, lod.enabled && o.lod !== false, [lod.near * now.lod, lod.far * now.lod]);
     });
     batching.update(sources, instancing);
+    templates.draw();
     renderer.render(scene, camera);
   };
   let last: number | undefined;
@@ -565,6 +583,7 @@ async function run(data: GameData) {
       instances.slice(first).forEach((s) => call(s, "start"));
     }
     instances.forEach((s) => call(s, "update", advance));
+    templates.update(advance);
     ui.frame();
     follow();
     sounds.update(camera, (id) => byId.get(id));
