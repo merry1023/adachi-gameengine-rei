@@ -129,10 +129,17 @@ async function run(data: GameData) {
   const byId = new Map(data.objects.map((o, i) => [o.id, meshes[i]]));
   const vars = initialValues(data.variables);
   const lod = createLodControl(lodSettings(data.lod?.settings)); // レベルを移動しても残る
-  const ui = createGameUi({ files: data.files, screen: data.screen, attached: [...(data.globalUi ?? []), ...data.ui] }, vars,
-    { restart: () => send("restart"), error: (text) => send("error", text) }, lod);
-  const sources = new Map<THREE.Object3D, SceneObject>();
   const api = createGameApi(data.files, data.audioInfo, () => [...byId.values()], sounds);
+  const ui = createGameUi({ files: data.files, screen: data.screen, attached: [...(data.globalUi ?? []), ...data.ui] }, vars,
+    {
+      restart: () => send("restart"), error: (text) => send("error", text), key: (code, down) => input.virtual(code, down),
+      volume: (target, percent) => {
+        const t = target as Parameters<typeof api.audio.getVolume>[0];
+        if (percent !== undefined) api.audio.volume(t, percent);
+        return api.audio.getVolume(t);
+      },
+    }, lod);
+  const sources = new Map<THREE.Object3D, SceneObject>();
   // インスペクタの項目をスクリプトから読み書きできるようにする
   const register = (o: SceneObject, mesh: (typeof meshes)[number]) => {
     sources.set(mesh, o);

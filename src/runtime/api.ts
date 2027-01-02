@@ -32,6 +32,7 @@ export function createGameApi(files: ProjectFile[], info: Record<string, AudioIn
   meshes: () => THREE.Mesh[], sounds: ReturnType<typeof createSounds>) {
   const audio = createGameAudio(files, info);
   let videoVolume = 1;
+  const levels: Record<Target, number> = { bgm: 100, se: 100, ambient: 100, video: 100, all: 100 };
   /** オブジェクトの現在の状態 */
   const state = (obj: THREE.Object3D | null | undefined): SceneObject => {
     const o = obj?.userData.object as SceneObject | undefined;
@@ -199,9 +200,12 @@ export function createGameApi(files: ProjectFile[], info: Record<string, AudioIn
     audio: {
       ...audio,
       /** 種類ごとの音量(0〜100)。allは全部まとめて */
+      /** 今の音量(0〜100) */
+      getVolume: (target: Target) => levels[target] ?? 100,
       volume(target: Target, percent: number) {
         if (!VOLUMES.includes(target)) throw new Error(`音量の対象が違います: ${target}`);
         const value = ratio(percent);
+        for (const t of VOLUMES) if (target === t || target === "all") levels[t] = value * 100;
         const is = (t: Target) => target === t || target === "all";
         if (is("bgm")) audio.setVolume("bgm", value);
         if (is("se")) audio.setVolume("se", value);

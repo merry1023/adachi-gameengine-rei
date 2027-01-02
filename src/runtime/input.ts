@@ -52,6 +52,8 @@ export function createInput(canvas: HTMLCanvasElement) {
     /** このフレームで押されたキーの名前(KeyA・Space・Mouse0 など)。なければ空文字 */
     lastPressed: () => [...pressed].at(-1) ?? "",
     mouse,
+    /** タッチ操作の部品から、キーを押した・離した扱いにする */
+    virtual(code: string, on: boolean) { on ? down(code) : up(code); },
     /** フレームの終わりに呼ぶ */
     endFrame() {
       pressed.clear();

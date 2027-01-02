@@ -164,7 +164,7 @@ export function catalog(ws: Blockly.WorkspaceSvg, assets: Assets): Entry[] {
     { label: "構造体・一方通行(アクセラレータ)", children: structs },
     folder("UI",
       item("ボタンが押されたとき", "egm_ui_click"),
-      item("入力欄の文字が変わったとき", "egm_ui_input"),
+      item("入力欄・チェックなどの値が変わったとき", "egm_ui_input"),
       item("UIを切り替える", "egm_ui_change"),
       item("UIを重ねて表示", "egm_ui_show"),
       item("UIを閉じる", "egm_ui_close"),
