@@ -1,4 +1,5 @@
 // インスペクタの、テキストと面の画像・動画の欄
+import { parseValue, type ObjectKind } from "../core/objectkinds";
 import { fontPicker } from "./fontpicker";
 import { mediaType, type ProjectFile } from "../core/files";
 import { ALIGNS, FACES, SHAPE_FACES, type Face, type SceneObject, type Shape, type TextData } from "../core/scene";
@@ -86,4 +87,26 @@ export function faceFields(o: SceneObject, files: ProjectFile[], patch: Change) 
       h("p", { className: "note" }, "エディタでは常に音を消して再生します。"));
   }
   return section;
+}
+
+/** 増やした種類の欄を、定義から作る */
+export function kindFields(o: SceneObject, kind: ObjectKind, patch: Change, redraw: () => void) {
+  return kind.fields.map((field) => {
+    const value = o.data![field.key];
+    const set = (next: unknown) => {
+      const parsed = parseValue(field, next);
+      if (parsed === undefined) redraw();
+      else patch({ data: { ...o.data, [field.key]: parsed } });
+    };
+    if (field.type === "boolean") return check(field.label, value === true, set);
+    if (field.type === "choice") {
+      const select = h("select", {}, ...Object.entries(field.options).map(([v, label]) => h("option", { value: v }, label)));
+      select.value = String(value);
+      select.onchange = () => set(select.value);
+      return h("label", {}, field.label, select);
+    }
+    const input = h("input", { type: field.type, value: String(value), ...(field.type === "number" ? { step: "any" } : {}) });
+    input.onchange = () => set(input.value);
+    return h("label", {}, field.label, input);
+  });
 }

@@ -1,4 +1,5 @@
 // スクリプトから、インスペクタの内容・画像と動画・音量を変える機能
+import { kindOf, parseValue } from "../core/objectkinds";
 import type * as THREE from "three";
 import { mediaType, type ProjectFile } from "../core/files";
 import { ALIGNS, FACES, FONTS, SHAPE_FACES, isShape, type Face, type SceneObject, type TextData } from "../core/scene";
@@ -161,6 +162,16 @@ export function createGameApi(files: ProjectFile[], info: Record<string, AudioIn
       refresh(mesh);
     });
     volumeOf(mesh); // 再生中に生成したものにも、動画の音量を反映する
+    const kind = kindOf(o.type);
+    for (const field of kind?.fields ?? []) {
+      prop(field.key, () => o.data![field.key], (v: unknown) => {
+        const next = parseValue(field, v);
+        if (next === undefined) throw new Error(`${field.label}の指定が違います: ${v}`);
+        if (next === o.data![field.key]) return;
+        o.data = { ...o.data, [field.key]: next };
+        refresh(mesh);
+      });
+    }
     if (o.type !== "text") return;
     const text = <K extends keyof TextData>(name: string, key: K, parse: (v: unknown) => TextData[K]) =>
       prop(name, () => o.text![key], (v: unknown) => {

@@ -1,4 +1,5 @@
 // オブジェクト一覧(樹形図の設計者)。検索・表示の切り替え・折りたたみ・種類の表示
+import { kindOf } from "../core/objectkinds";
 import { generation } from "../core/hierarchy";
 import type { Folder } from "../core/project";
 import type { SceneObject } from "../core/scene";
@@ -85,7 +86,7 @@ export function createOutliner(o: Options) {
     const matches = (x: SceneObject): boolean => !word || x.name.toLowerCase().includes(word) || maidsOf(x.id).some(matches);
     const item = (x: SceneObject): HTMLLIElement => {
       const gen = generation(objects, x.id);
-      const { name, item: li } = row(x.id, [x.id], `${gen > 1 ? `gen${gen} ` : ""}${x.name}`, KINDS[x.type] ?? "図形", nodes(maidsOf(x.id)));
+      const { name, item: li } = row(x.id, [x.id], `${gen > 1 ? `gen${gen} ` : ""}${x.name}`, KINDS[x.type] ?? kindOf(x.type)?.label ?? "図形", nodes(maidsOf(x.id)));
       name.oncontextmenu = (e) => { e.preventDefault(); o.menu(x.id, e.clientX, e.clientY); };
       name.draggable = true;
       name.ondragstart = (e) => e.dataTransfer!.setData(DRAG, x.id);
