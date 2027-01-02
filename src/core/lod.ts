@@ -23,3 +23,24 @@ export function lodSettings(s?: Partial<LodSettings>): LodSettings {
     distances: [from, Math.max(from, within(s?.distances?.[1], 0, 100000, d.distances[1]))],
   };
 }
+
+/** ゲーム中に game.lod で変える値。ポリゴンの割合は再生前に作るので、ここでは変えられない */
+export function createLodControl(settings: LodSettings) {
+  let enabled = true;
+  let [near, far] = settings.distances;
+  const distance = (v: unknown) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) throw new Error(`距離は数値で指定してください: ${v}`);
+    return Math.max(0, n);
+  };
+  return {
+    get enabled() { return enabled; },
+    set enabled(v: boolean) { enabled = v === true || String(v) === "true"; },
+    // 中距離が遠距離を超えないように、もう片方を合わせる
+    get near() { return near; },
+    set near(v: number) { near = distance(v); far = Math.max(far, near); },
+    get far() { return far; },
+    set far(v: number) { far = distance(v); near = Math.min(near, far); },
+  };
+}
+export type LodControl = ReturnType<typeof createLodControl>;

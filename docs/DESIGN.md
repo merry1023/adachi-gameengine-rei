@@ -180,6 +180,7 @@
 - 文字の `{変数名}` とゲージの変数名は `game.vars` を表示
 - レベル / ゲーム全体に付けたUIは開始時に表示(開始時は隠す設定あり)
 - スクリプト: `game.ui.change / show / close / back / showLayer / hideLayer / setOrder / setLayerOrder / set / get / onClick`。対象は名前かIDで `"画面"` `"画面/部品"`
+- LOD: プロジェクトの初期値は「環境設定 → LOD設定」。ゲーム中は `game.lod.enabled / near / far`(bpの「画質(LOD)」)か、UIの部品「LOD設定」で変える。ポリゴンの割合は再生前に作るので、ゲーム中は変えられない。変えた値は保存されず、最初からやり直すと初期値に戻る
 - 未対応: アニメーション、スライダー、スクロール一覧
 
 - ✅ 入力欄(1行/複数行、最大文字数、変数連携)。`game.ui.get(対象, "text" | "length" | "lines")`、`set(対象, "text", 値)`、`onInput`

@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { clone as cloneModel } from "three/addons/utils/SkeletonUtils.js";
 import type { ProjectFile } from "../core/files";
 import { loadModel } from "./models";
-import type { LodSettings, MeshLod } from "../core/lod";
+import type { MeshLod } from "../core/lod";
 import { primitive } from "../core/mesh";
 import type { MeshData, SceneObject, Shape } from "../core/scene";
 import { faceAssets, releaseMedia, syncMedia, turnFaces, textSurface } from "./surface";
@@ -166,7 +166,7 @@ function addLods(object: THREE.Object3D, meshes: MeshLod[]) {
 }
 
 /** カメラからの距離に合わせて細かさを切り替える。平行投影と「LODを適用する」がOFFの物は元のまま */
-export function updateLod(mesh: THREE.Object3D, camera: THREE.Camera, enabled: boolean, { distances }: LodSettings) {
+export function updateLod(mesh: THREE.Object3D, camera: THREE.Camera, enabled: boolean, distances: number[]) {
   let level = 0;
   if (enabled && camera instanceof THREE.PerspectiveCamera) {
     const distance = camera.position.distanceTo(mesh.getWorldPosition(position));

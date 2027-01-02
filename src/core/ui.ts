@@ -1,7 +1,7 @@
 // UIファイル(.ui)の形式と、配置・重なりの計算
 import type { ProjectFile } from "./files";
 
-export const NODE_TYPES = { text: "文字", image: "画像", button: "ボタン", gauge: "ゲージ", rect: "正方形", circle: "円", input: "入力欄" } as const;
+export const NODE_TYPES = { text: "文字", image: "画像", button: "ボタン", gauge: "ゲージ", rect: "正方形", circle: "円", input: "入力欄", lod: "LOD設定" } as const;
 export type NodeType = keyof typeof NODE_TYPES;
 export const ACTIONS = { "": "なし(スクリプトで使う)", change: "UIを切り替える", show: "UIを重ねて表示", close: "UIを閉じる", back: "前のUIに戻る", restart: "最初からやり直す" } as const;
 
@@ -32,14 +32,14 @@ export const newLayer = (name: string): Layer => ({ id: crypto.randomUUID(), nam
 export const emptyUi = (): UiDoc => ({ order: 0, startHidden: false, fit: false, layers: [newLayer("レイヤー1")] });
 
 export function newNode(type: NodeType, name: string): UiNode {
-  const [w, h] = { text: [320, 64], image: [200, 200], button: [240, 72], gauge: [320, 32], rect: [200, 200], circle: [200, 200], input: [320, 56] }[type];
+  const [w, h] = { text: [320, 64], image: [200, 200], button: [240, 72], gauge: [320, 32], rect: [200, 200], circle: [200, 200], input: [320, 56], lod: [420, 200] }[type];
   const input = type === "input";
   return {
     id: crypto.randomUUID(), name, type, ax: 0.5, ay: 0.5, x: 0, y: 0, w, h, rot: 0,
     placeholder: input ? "文字を入力" : "", multiline: false, maxLength: 0,
-    fill: input ? "#ffffff" : type === "button" ? "#2563eb" : type === "gauge" ? "#22c55e" : type === "rect" || type === "circle" ? "#1e293b" : "",
-    color: input ? "#111827" : "#ffffff", stroke: input ? "#2563eb" : "#000000", strokeWidth: input ? 2 : 0, radius: type === "button" ? 12 : input ? 8 : 0, opacity: 1,
-    text: type === "text" ? "テキスト" : type === "button" ? "ボタン" : "", size: type === "text" ? 40 : 28, bold: !input, align: input ? "left" : "center",
+    fill: input ? "#ffffff" : type === "button" ? "#2563eb" : type === "gauge" ? "#22c55e" : type === "rect" || type === "circle" || type === "lod" ? "#1e293b" : "",
+    color: input ? "#111827" : "#ffffff", stroke: input ? "#2563eb" : "#000000", strokeWidth: input ? 2 : 0, radius: type === "button" || type === "lod" ? 12 : input ? 8 : 0, opacity: 1,
+    text: type === "text" ? "テキスト" : type === "button" ? "ボタン" : "", size: type === "text" ? 40 : type === "lod" ? 24 : 28, bold: !input, align: input ? "left" : "center",
     variable: "", value: 50, max: 100, action: "", target: "",
   };
 }

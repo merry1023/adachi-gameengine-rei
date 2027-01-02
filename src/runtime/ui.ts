@@ -1,5 +1,6 @@
 // UIの描画(エディタと再生で共通)と、ゲーム中のUI操作
 import type { ProjectFile } from "../core/files";
+import { DEFAULT_LOD, type LodControl } from "../core/lod";
 import { fill, fitRect, inputText, parseUi, uiName, type Layer, type Size, type UiDoc, type UiNode } from "../core/ui";
 
 const el = (style: Partial<CSSStyleDeclaration>, tag = "div") => {
@@ -57,8 +58,49 @@ export function renderNode(n: UiNode, c: Size, files: ProjectFile[], vars: Recor
     field.dataset.field = "";
     box.append(field);
   }
+  if (n.type === "lod") box.append(lodPanel(n));
   update(box, n, vars);
   return box;
+}
+
+/** ゲーム中にLODを切り替える設定の部品。値はdata-lodの名前で game.lod とつなぐ */
+function lodPanel(n: UiNode) {
+  const panel = el({
+    position: "absolute", inset: "0", boxSizing: "border-box", padding: "12px 16px", overflow: "hidden", display: "flex", flexDirection: "column",
+    justifyContent: "space-evenly", color: n.color, fontSize: `${n.size}px`, fontWeight: n.bold ? "700" : "400", fontFamily: "system-ui, sans-serif",
+  });
+  const row = (label: string, key: "enabled" | "near" | "far", value: number | boolean) => {
+    const line = el({ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }, "label");
+    const input = el({ font: "inherit", margin: "0" }, "input") as HTMLInputElement;
+    input.dataset.lod = key;
+    if (typeof value === "boolean") {
+      input.type = "checkbox";
+      input.checked = value;
+      Object.assign(input.style, { width: "1em", height: "1em" });
+    } else {
+      input.type = "number";
+      input.min = "0";
+      input.value = String(value);
+      // エディタ側のスタイルを受け継いで白地に白文字にならないように、色を決めておく
+      Object.assign(input.style, { width: "5em", color: "#111827", background: "#ffffff" });
+    }
+    const text = el({}, "span");
+    text.textContent = label;
+    line.append(text, input);
+    return line;
+  };
+  panel.append(row("遠くのモデルを軽くする", "enabled", true),
+    row("中距離になる距離(㍍)", "near", DEFAULT_LOD.distances[0]), row("遠距離になる距離(㍍)", "far", DEFAULT_LOD.distances[1]));
+  return panel;
+}
+
+/** スクリプトから変えた値を表示に反映する。入力中の欄は書き換えない */
+function syncLod(box: HTMLElement, lod: LodControl) {
+  for (const input of box.querySelectorAll<HTMLInputElement>("[data-lod]")) {
+    const key = input.dataset.lod as "enabled" | "near" | "far";
+    if (key === "enabled") input.checked = lod.enabled;
+    else if (document.activeElement !== input && input.value !== String(lod[key])) input.value = String(lod[key]);
+  }
 }
 
 /** 変数で表示が変わる種類の部品 */
@@ -91,7 +133,7 @@ export function renderLayer(layer: Layer, screen: Size, files: ProjectFile[], ma
       const box = renderNode(n, c, files, vars);
       const fit = from && fitRect(n, from, c);
       if (fit) Object.assign(box.style, { left: `${fit.left}px`, top: `${fit.top}px`, width: `${fit.width}px`, height: `${fit.height}px` });
-      box.style.pointerEvents = n.type === "button" || n.type === "input" ? "auto" : "none";
+      box.style.pointerEvents = n.type === "button" || n.type === "input" || n.type === "lod" ? "auto" : "none";
       made?.(n, box);
       parent.append(box);
       add(box, n.id, { width: fit?.width ?? n.w, height: fit?.height ?? n.h }, from && { width: n.w, height: n.h });
@@ -106,7 +148,7 @@ const PROPS = ["text", "value", "max", "visible", "color", "fill"] as const;
 interface Screen { id: string; name: string; doc: UiDoc; hidden: Set<string> }
 
 export function createGameUi(data: { files: ProjectFile[]; screen: Size; attached: string[] }, vars: Record<string, unknown>,
-  actions: { restart(): void; error(text: string): void }) {
+  actions: { restart(): void; error(text: string): void }, lod: LodControl) {
   const docs: Screen[] = data.files.filter((f) => f.kind === "ui").flatMap((f) => {
     try {
       const doc = parseUi(f.code);
@@ -258,6 +300,15 @@ export function createGameUi(data: { files: ProjectFile[]; screen: Size; attache
           box.onmousedown = (e) => e.preventDefault(); // キー入力を奪わない
           box.onclick = () => click(d, n);
         }
+        if (n.type === "lod") {
+          syncLod(box, lod);
+          for (const input of box.querySelectorAll<HTMLInputElement>("[data-lod]")) input.onchange = () => {
+            const key = input.dataset.lod as "enabled" | "near" | "far";
+            if (key === "enabled") lod.enabled = input.checked;
+            else if (input.value !== "") lod[key] = Number(input.value);
+            input.blur(); // 直した値を表示し、操作キーをゲームに返す
+          };
+        }
         const field = box.querySelector<HTMLInputElement>(":scope > [data-field]");
         if (field) field.oninput = () => {
           n.text = field.value;
@@ -297,7 +348,10 @@ export function createGameUi(data: { files: ProjectFile[]; screen: Size; attache
         dirty = true;
       }
       if (dirty) draw();
-      else for (const { n, box } of nodes.values()) if (CHANGING.has(n.type)) update(box, n, vars); // 画像や図形は毎フレーム見ない
+      else for (const { n, box } of nodes.values()) {
+        if (n.type === "lod") syncLod(box, lod);
+        else if (CHANGING.has(n.type)) update(box, n, vars); // 画像や図形は毎フレーム見ない
+      }
       root.style.transform = `scale(${scale})`;
     },
   };

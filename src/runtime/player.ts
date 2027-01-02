@@ -10,7 +10,7 @@ import type { ProjectFile } from "../core/files";
 import type { SceneObject } from "../core/scene";
 import { applyObject, createMesh, createSounds, disposeMesh, releaseModels, setModelLods, updateLod } from "./shapes";
 import type { AudioInfo } from "./audio";
-import { lodSettings, type LodSettings, type MeshLod } from "../core/lod";
+import { createLodControl, lodSettings, type LodSettings, type MeshLod } from "../core/lod";
 import { createStruct } from "../core/struct";
 import { RICKROLL_URL } from "../core/recommended";
 import { createFlowLog } from "./flowlog";
@@ -116,7 +116,6 @@ async function run(data: GameData) {
 
   const byMaster = (id: string) => meshes[data.objects.findIndex((o) => o.id === id)];
   setModelLods(data.lod?.models); // 最初のモデルを読み込む前に渡す
-  const lod = lodSettings(data.lod?.settings);
   const meshes: THREE.Mesh<THREE.BufferGeometry, THREE.Material>[] = data.objects.map((o) => {
     const mesh = createMesh();
     applyObject(mesh, o, data.files);
@@ -129,8 +128,9 @@ async function run(data: GameData) {
   sounds.sync(data.objects, data.files);
   const byId = new Map(data.objects.map((o, i) => [o.id, meshes[i]]));
   const vars = initialValues(data.variables);
+  const lod = createLodControl(lodSettings(data.lod?.settings)); // レベルを移動しても残る
   const ui = createGameUi({ files: data.files, screen: data.screen, attached: [...(data.globalUi ?? []), ...data.ui] }, vars,
-    { restart: () => send("restart"), error: (text) => send("error", text) });
+    { restart: () => send("restart"), error: (text) => send("error", text) }, lod);
   const sources = new Map<THREE.Object3D, SceneObject>();
   const api = createGameApi(data.files, data.audioInfo, () => [...byId.values()], sounds);
   // インスペクタの項目をスクリプトから読み書きできるようにする
@@ -293,6 +293,8 @@ async function run(data: GameData) {
     /** "notification"・"popup"・"fullscreen"の許可を求める。成否を返す */
     requestPermission: (kind: unknown) => ask("permission", kind),
     flowLog: createFlowLog((text) => send("log", `(米) ${text}`)),
+    /** 遠くの3Dモデルを軽くする設定: enabled・near・far */
+    lod,
     vars,
     /** このレベルだけの変数。レベルを読み込むと初期値に戻る */
     local: initialValues(data.levels?.find((l) => l.id === data.levelId)?.variables),
@@ -395,7 +397,7 @@ async function run(data: GameData) {
     eye.matrixWorld.decompose(camera.position, camera.quaternion, new THREE.Vector3());
   };
   const applyLod = () => sources.forEach((o, mesh) => {
-    if (o.type === "model") updateLod(mesh, camera, o.lod !== false, lod);
+    if (o.type === "model") updateLod(mesh, camera, lod.enabled && o.lod !== false, [lod.near, lod.far]);
   });
   let last: number | undefined;
   // 開発用の引き出し(エディタの再生ウィンドウ)からの操作と、状態の送信

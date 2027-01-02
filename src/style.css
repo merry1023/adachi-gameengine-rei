@@ -43,7 +43,6 @@ aside > label.check input { width:auto; }
 .toolbar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:6px 8px; }
 fieldset { border:0; padding:0; margin:10px 0 0; display:grid; grid-template-columns:repeat(3,1fr); gap:4px; }
 fieldset input { width:100%; min-width:0; }
-fieldset.lod { grid-template-columns:repeat(2,1fr); }
 aside > label input, aside > label select, aside > label textarea, aside section > label select { width:100%; min-width:0; }
 aside > label textarea { resize:vertical; }
 aside > label input[type=checkbox] { width:auto; }

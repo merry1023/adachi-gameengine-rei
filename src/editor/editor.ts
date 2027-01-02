@@ -1,4 +1,4 @@
-import { lodSettings, type LodSettings, type MeshLod } from "../core/lod";
+import { lodSettings, type MeshLod } from "../core/lod";
 import { kindOf, OBJECT_KINDS } from "../core/objectkinds";
 import { renameInBp, renameInJs, renameInUi } from "../core/rename";
 import { createOutliner } from "./outliner";
@@ -19,7 +19,7 @@ import { createCodeView } from "./code";
 import { createMenubar, setCompact, type MenuItem } from "./menubar";
 import { shortcutLabel, shortcutOf, shortcutSettings } from "./shortcuts";
 import { guideSeen, startGuide, type GuideStep } from "./guide";
-import { updateProjectSettings } from "./settings";
+import { updateProjectSettings, lodDialog } from "./settings";
 import { codeStyleSettings } from "./codestyle";
 import { restoreDialog } from "./restore";
 import { openSearch } from "./search";
@@ -688,24 +688,6 @@ export function createEditor(project: Project) {
   const inspector = h("aside");
 
   const panels = () => (current ? open.get(current)?.panels : undefined);
-  /** プロジェクト全体のLODの設定 */
-  function lodFields() {
-    const now = lodSettings(project.lod);
-    const field = (key: keyof LodSettings, i: number, label: string) => {
-      const input = h("input", { type: "number", min: key === "ratios" ? "1" : "0", value: String(now[key][i]) });
-      input.onchange = () => {
-        const next = lodSettings(project.lod);
-        if (Number.isFinite(input.valueAsNumber)) next[key][i] = input.valueAsNumber;
-        project.lod = lodSettings(next);
-        save();
-        render();
-      };
-      return h("label", {}, label, input);
-    };
-    return h("fieldset", { className: "lod" }, h("legend", {}, "LOD(遠くの3Dモデルを軽くする)"),
-      field("distances", 0, "中距離になる距離(㍍)"), field("ratios", 0, "中距離のポリゴン(%)"),
-      field("distances", 1, "遠距離になる距離(㍍)"), field("ratios", 1, "遠距離のポリゴン(%)"));
-  }
   /** 選択中の色を持つオブジェクトを、まとめて同じ色にする */
   const colorAll = (many: SceneObject[]) => {
     const targets = many.filter((o) => o.type !== "sound" && !o.camera);
@@ -757,7 +739,6 @@ export function createEditor(project: Project) {
       attachBox("ゲーム全体", project.globalScripts ?? [], files, (ids) => setShared("global", ids)),
       memoField(`レベル「${level.name}」の制作メモ`, level.memo, (memo) => { level.memo = memo; save(); }),
       memoField("プロジェクトの制作メモ", project.memo, (memo) => { project.memo = memo; save(); }),
-      lodFields(),
       attachBox(`レベル「${level.name}」のUI`, level.ui ?? [], files, (ids) => setUi("level", ids), ["ui"]),
       attachBox("ゲーム全体のUI", project.globalUi ?? [], files, (ids) => setUi("global", ids), ["ui"]));
     const actions = h("div", { className: "row" }, button("複製", duplicate), ...(many.some((o) => o.master) ? [button("解雇", dismiss)] : []), button("削除", remove, "danger"));
@@ -1227,7 +1208,7 @@ export function createEditor(project: Project) {
       [`${menubar.classList.contains("compact") ? "✓" : "　"} メニューを☰にまとめる`, () => setCompact(menubar, !menubar.classList.contains("compact"))],
       ...workspaceItems(currentLayout, applyLayout, report),
       ["初期状態に戻す", () => { dockAll(); nav.hidden = inspector.hidden = content.element.hidden = false; element.className = "editor"; splitters.reset(); }]]],
-    ["環境設定", () => [["表示設定", () => void displaySettings()], ["コード表示", () => void codeStyleSettings()], ["キー設定", viewport.openKeySettings], ["ショートカット設定", () => void shortcutSettings(report)], ["操作一覧", () => void help()], ["はじめてガイド", showGuide], ["演出", () => void effectSettings()],
+    ["環境設定", () => [["表示設定", () => void displaySettings()], ["LOD設定", () => void lodDialog(project)], ["コード表示", () => void codeStyleSettings()], ["キー設定", viewport.openKeySettings], ["ショートカット設定", () => void shortcutSettings(report)], ["操作一覧", () => void help()], ["はじめてガイド", showGuide], ["演出", () => void effectSettings()],
       [`${getSource() === "browser" ? "✓" : "　"} ブラウザから読み込む`, () => setSource("browser")],
       [`${getSource() === "folder" ? "✓" : "　"} フォルダから読み込む`, supported ? () => { setSource("folder"); report("次に開くときからフォルダを読み込みます"); } : undefined],
       ["保存先フォルダを選ぶ", supported ? folderAction(chooseFolder) : undefined],

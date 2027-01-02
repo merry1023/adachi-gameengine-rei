@@ -534,6 +534,7 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
       ...(texty ? [field(n.type === "input" ? "最初から入っている文字" : "文字({変数名}で値を表示)", h("textarea", { value: n.text, rows: 2, onchange: (e: Event) => set({ text: (e.target as HTMLTextAreaElement).value }) })),
         num("文字の大きさ", "size", 1), colorInput("文字の色", "color"), check("太字", n.bold, (v) => set({ bold: v })),
         field("揃え", choice(n.align, [["left", "左"], ["center", "中央"], ["right", "右"]], (v) => set({ align: v as UiNode["align"] })))] : []),
+      ...(n.type === "lod" ? [num("文字の大きさ", "size", 1), colorInput("文字の色", "color"), check("太字", n.bold, (v) => set({ bold: v }))] : []),
       ...(n.type === "image" ? [field("画像", choice(n.asset ?? "", [["", "(選んでください)"], ...o.files().filter((f) => mediaType(f) === "image").map((f): [string, string] => [f.id, f.name])], (v) => set({ asset: v || undefined })))] : []),
       ...(n.type === "gauge" ? [field("変数名", textInput(n.variable, (v) => set({ variable: v.trim() }))), num("現在値", "value"), num("最大値", "max")] : []),
       ...(n.type !== "text" ? [colorInput(n.type === "gauge" ? "ゲージの色" : "塗りの色", "fill"), colorInput("線の色", "stroke"), num("線の太さ", "strokeWidth", 0)]
