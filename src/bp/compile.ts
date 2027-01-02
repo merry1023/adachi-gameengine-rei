@@ -41,7 +41,7 @@ export const unusableName = (name: string) => UNUSABLE.has(name.trim()) || /^run
 };
 
 // 生成するコードが使う名前は、ユーザーの変数名・関数名に使わせない
-gen.addReservedWords("obj,game,dt,egmBlock,loops,need,guard,start,update,o,g,t,p,running,detach,crashed");
+gen.addReservedWords("other,obj,game,dt,egmBlock,loops,need,guard,start,update,o,g,t,p,running,detach,crashed");
 gen.INFINITE_LOOP_TRAP = "guard();\n"; // 終わらない繰り返しで画面が固まらないように
 
 const HEADER = `// bpファイルから自動生成
@@ -65,10 +65,12 @@ export function generate(workspace: Blockly.Workspace, mark = false) {
   gen.STATEMENT_PREFIX = mark ? "egmBlock = %1;\n" : null;
   gen.init(workspace);
   waiting = workspace.getAllBlocks(false).some((b) => ["egm_wait", "egm_scenario", "egm_wait_until", "egm_wait_while", "egm_alert", "egm_permission", "egm_permission_ask"].includes(b.type) && b.isEnabled());
-  const starts: string[] = [], updates: { body: string; again: boolean }[] = [], events: [string, string, string][] = [];
+  const starts: string[] = [], updates: { body: string; again: boolean }[] = [], events: [string, string, string][] = [], hits: [string, string][] = [];
   for (const block of workspace.getTopBlocks(true)) {
     if (!block.isEnabled()) continue;
     if (block.type === "egm_start") starts.push(gen.statementToCode(block, "DO"));
+    else if (block.type === "egm_phys_start" || block.type === "egm_phys_end")
+      hits.push([block.type === "egm_phys_start" ? "onStart" : "onEnd", gen.statementToCode(block, "DO")]);
     else if (block.type === "egm_ui_click" || block.type === "egm_ui_input")
       events.push([block.type === "egm_ui_click" ? "onClick" : "onInput", JSON.stringify(block.getFieldValue("REF")), gen.statementToCode(block, "DO")]);
     else if (block.type === "egm_update") updates.push({ body: gen.statementToCode(block, "DO"), again: block.getFieldValue("AGAIN") === "TRUE" });
@@ -94,7 +96,7 @@ export function generate(workspace: Blockly.Workspace, mark = false) {
   return HEADER + (mark ? `let egmBlock = "";\n` : "") + gen.finish(`${initial}${flags}
 function start(o, g) {
   ${enter} dt = 0; loops = 0;
-${events.map(([method, ref, body]) => `  if (${ref}) g.ui.${method}(${ref}, ${waiting ? "async " : ""}() => {\n    loops = 0;\n${body}  });\n`).join("")}${startBody}}
+${events.map(([method, ref, body]) => `  if (${ref}) g.ui.${method}(${ref}, ${waiting ? "async " : ""}() => {\n    loops = 0;\n${body}  });\n`).join("")}${hits.map(([method, body]) => `  g.physics.${method}(o, ${waiting ? "async " : ""}(other) => {\n    loops = 0;\n${body}  });\n`).join("")}${startBody}}
 
 function update(o, g, t) {
   ${enter} dt = t; loops = 0;

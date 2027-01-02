@@ -38,6 +38,7 @@ import { activeDocument, allDocuments, closeWindow, listenAll, openWindow } from
 import { structName } from "../core/struct";
 import { uiName } from "../core/ui";
 import { createUiView } from "./uiview";
+import { colliderEditor, physicsSection } from "./physicspanel";
 import { workspaceItems, type Layout } from "./workspaces";
 import { mediaType, uniqueName, type ProjectFile } from "../core/files";
 import { createSounds, mergeObjects } from "../runtime/shapes";
@@ -567,7 +568,7 @@ export function createEditor(project: Project) {
     stopPlay = play(win, structuredClone({ objects: objectsOf(first), files: list, levelId: first.id,
       variables: project.variables,
       levels: project.levels.map((l) => ({ id: l.id, name: l.name, variables: l.variables, scripts: l.scripts, ui: l.ui, objects: objectsOf(l) })), audioInfo: info,
-      screen: project.screen, lod, instancing: project.instancing, quality: project.quality, ui: first.ui ?? [], globalUi: project.globalUi ?? [],
+      screen: project.screen, physics: project.physics, lod, instancing: project.instancing, quality: project.quality, ui: first.ui ?? [], globalUi: project.globalUi ?? [],
       levelScripts: first.scripts ?? [], lastOrder: project.lastOrder, globalScripts: project.globalScripts ?? [] }),
       () => sounds.setPaused(!!current && !detached.has("scene")), (text, error, place) => content.log(text, error, place), showLog, fullscreen);
   };
@@ -707,6 +708,13 @@ export function createEditor(project: Project) {
     if (!file) overlayId = "";
     viewport.setOverlay(file, files, project.screen, gameView);
   };
+  let colliderId = "", showColliders = false;
+  function physicsControls() {
+    if ((project.physics ?? "none") === "none") return [];
+    const b = button("当たり判定を表示", () => { showColliders = !showColliders; viewport.setColliders(showColliders); renderToolbar(); });
+    b.ariaPressed = String(showColliders);
+    return [b];
+  }
   function uiControls() {
     const uis = files.filter((f) => f.kind === "ui");
     if (!uis.length) return [];
@@ -728,7 +736,7 @@ export function createEditor(project: Project) {
       button("押し出し", viewport.extrude), button("編集を終了", viewport.stopEdit, "primary"),
     ] : [];
     toolbar.replaceChildren(...([["translate", "移動"], ["rotate", "回転"], ["scale", "拡大"]] as [Mode, string][])
-      .map(([m, label]) => button(label + "ハンドル", () => viewport.setMode(m))), pickFilter, ...edit, ...uiControls(), status);
+      .map(([m, label]) => button(label + "ハンドル", () => viewport.setMode(m))), pickFilter, ...edit, ...physicsControls(), ...uiControls(), status);
   }
   const inspector = h("aside");
 
@@ -777,6 +785,9 @@ export function createEditor(project: Project) {
     const ui = panels();
     if (ui) return inspector.replaceChildren(ui.props);
     const many = chosen();
+    const editing = many.length === 1 && many[0].id === colliderId ? many[0] : undefined;
+    if (editing) return inspector.replaceChildren(...colliderEditor(editing, (physics) => patch(editing.id, { physics }), () => { colliderId = ""; render(); }));
+    colliderId = "";
     if (viewport.editing) return inspector.replaceChildren(h("h3", {}, "ポリゴン編集中"),
       h("p", {}, "面・辺・頂点を選んで、G/R/S やハンドルで変形します。E で押し出します。"), button("編集を終了", viewport.stopEdit));
     if (!many.length) return inspector.replaceChildren(h("p", {}, "オブジェクトを選ぶと、ここで編集できます。"),
@@ -852,6 +863,8 @@ export function createEditor(project: Project) {
             "インスタンシングを適用する")] : []),
           ...(isShape(o.type) ? [faceFields(o, files, (change) => patch(o.id, change))] : [])]),
       ...(o.type === "camera" || o.type === "sound" ? [] : [templateFields(o)]),
+      ...((project.physics ?? "none") !== "none" && !o.camera && o.type !== "sound"
+        ? [physicsSection(o, (physics) => patch(o.id, { physics }), () => { colliderId = o.id; showColliders = true; render(); })] : []),
       attachBox("スクリプト", o.scripts ?? [], files, (scripts) => patch(o.id, { scripts })),
       memoField("制作メモ", o.memo, (memo) => patch(o.id, { memo })),
       h("div", { className: "row" }, button("設定をコピー", copySettings), ...(copied ? [button("設定を貼り付け", pasteSettings)] : [])), actions);
@@ -929,6 +942,7 @@ export function createEditor(project: Project) {
     sounds.sync(objects, files);
     outliner.render();
     applyOverlay();
+    viewport.setColliders(showColliders && (project.physics ?? "none") !== "none");
     renderToolbar();
     renderInspector();
   }
