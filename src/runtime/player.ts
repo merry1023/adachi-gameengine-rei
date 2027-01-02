@@ -1,14 +1,16 @@
+import { kindOf } from "../core/objectkinds";
 import { initialValues, type Variable } from "../core/variables";
 import { loadFonts } from "../core/fonts";
 import { showLoading } from "./loading";
-import { createObject, nextCameraNo, SHAPES, type Shape } from "../core/scene";
+import { createObject, createKindObject, nextCameraNo, SHAPES, type Shape } from "../core/scene";
 // サンドボックスiframe内で動くゲーム本体(書き出しでも使う予定)
 import { createInput } from "./input";
 import * as THREE from "three";
 import type { ProjectFile } from "../core/files";
 import type { SceneObject } from "../core/scene";
-import { applyObject, createMesh, createSounds, disposeMesh } from "./shapes";
+import { applyObject, createMesh, createSounds, disposeMesh, releaseModels, setModelLods, updateLod } from "./shapes";
 import type { AudioInfo } from "./audio";
+import { createLodControl, lodSettings, type LodSettings, type MeshLod } from "../core/lod";
 import { createStruct } from "../core/struct";
 import { RICKROLL_URL } from "../core/recommended";
 import { createFlowLog } from "./flowlog";
@@ -24,6 +26,7 @@ export interface GameData {
   levels?: { variables?: Variable[]; id: string; name: string; objects: SceneObject[]; scripts?: string[]; ui?: string[] }[];
   levelId?: string;
   lastOrder?: number;
+  lod?: { settings: LodSettings; models: Record<string, MeshLod[]> };
   globalScripts: string[];
   audioInfo?: Record<string, AudioInfo>;
   screen: { width: number; height: number };
@@ -112,6 +115,7 @@ async function run(data: GameData) {
   addEventListener("contextmenu", (e) => e.preventDefault());
 
   const byMaster = (id: string) => meshes[data.objects.findIndex((o) => o.id === id)];
+  setModelLods(data.lod?.models); // 最初のモデルを読み込む前に渡す
   const meshes: THREE.Mesh<THREE.BufferGeometry, THREE.Material>[] = data.objects.map((o) => {
     const mesh = createMesh();
     applyObject(mesh, o, data.files);
@@ -124,10 +128,18 @@ async function run(data: GameData) {
   sounds.sync(data.objects, data.files);
   const byId = new Map(data.objects.map((o, i) => [o.id, meshes[i]]));
   const vars = initialValues(data.variables);
-  const ui = createGameUi({ files: data.files, screen: data.screen, attached: [...(data.globalUi ?? []), ...data.ui] }, vars,
-    { restart: () => send("restart"), error: (text) => send("error", text) });
-  const sources = new Map<THREE.Object3D, SceneObject>();
+  const lod = createLodControl(lodSettings(data.lod?.settings)); // レベルを移動しても残る
   const api = createGameApi(data.files, data.audioInfo, () => [...byId.values()], sounds);
+  const ui = createGameUi({ files: data.files, screen: data.screen, attached: [...(data.globalUi ?? []), ...data.ui] }, vars,
+    {
+      restart: () => send("restart"), error: (text) => send("error", text), key: (code, down) => input.virtual(code, down),
+      volume: (target, percent) => {
+        const t = target as Parameters<typeof api.audio.getVolume>[0];
+        if (percent !== undefined) api.audio.volume(t, percent);
+        return api.audio.getVolume(t);
+      },
+    }, lod);
+  const sources = new Map<THREE.Object3D, SceneObject>();
   // インスペクタの項目をスクリプトから読み書きできるようにする
   const register = (o: SceneObject, mesh: (typeof meshes)[number]) => {
     sources.set(mesh, o);
@@ -315,9 +327,11 @@ async function run(data: GameData) {
       return copy;
     },
     /** 基本図形を作る */
-    create(shape: Shape, x = 0, y = 0, z = 0) {
-      if (!Object.hasOwn(SHAPES, shape)) throw new Error(`図形「${shape}」はありません`);
-      return add({ ...createObject(shape), position: [Number(x), Number(y), Number(z)] }, scene);
+    create(shape: Shape | (string & {}), x = 0, y = 0, z = 0) {
+      const made = kindOf(shape) ? createKindObject(shape)
+        : Object.hasOwn(SHAPES, shape) ? createObject(shape as Shape) : undefined;
+      if (!made) throw new Error(`図形「${shape}」はありません`);
+      return add({ ...made, position: [Number(x), Number(y), Number(z)] }, scene);
     },
     destroy(obj: THREE.Object3D) {
       if (!obj) throw new Error("対象のオブジェクトがありません");
@@ -352,6 +366,8 @@ async function run(data: GameData) {
     /** "notification"・"popup"・"fullscreen"の許可を求める。成否を返す */
     requestPermission: (kind: unknown) => ask("permission", kind),
     flowLog: createFlowLog((text) => send("log", `(米) ${text}`)),
+    /** 遠くの3Dモデルを軽くする設定: enabled・near・far */
+    lod,
     vars,
     /** このレベルだけの変数。レベルを読み込むと初期値に戻る */
     local: initialValues(data.levels?.find((l) => l.id === data.levelId)?.variables),
@@ -369,13 +385,19 @@ async function run(data: GameData) {
   };
 
   let instances: Instance[] = [];
+  // 同じスクリプトを何個に付けても、読み込み(構文の解析)は1回だけにする。変数は呼ぶたびに別々になる
+  const factories = new Map<string, () => unknown>();
   const load = (ids: string[], obj: THREE.Mesh | null) => {
     for (const id of ids) {
       const file = data.files.find((f) => f.id === id && f.kind === "js");
       if (!file) continue;
       try {
-        const factory = new Function(`${file.code ?? ""}
-;return { start: typeof start === "function" ? start : undefined, update: typeof update === "function" ? update : undefined, block: () => typeof egmBlock === "string" ? egmBlock : "" };`);
+        let factory = factories.get(id);
+        if (!factory) {
+          factory = new Function(`${file.code ?? ""}
+;return { start: typeof start === "function" ? start : undefined, update: typeof update === "function" ? update : undefined, block: () => typeof egmBlock === "string" ? egmBlock : "" };`) as () => unknown;
+          factories.set(id, factory);
+        }
         instances.push({ ...(factory() as Script), id: file.id, name: file.name, obj });
       } catch (e) {
         send("error", `${file.name}: ${e}`, { file: file.id });
@@ -436,6 +458,7 @@ async function run(data: GameData) {
     const made = objects.map((o) => add(o, scene, true));
     objects.forEach((o, i) => { if (o.master) byId.get(o.master)?.add(made[i]); });
     active = objects.filter((o) => o.camera).sort((a, b) => a.camera!.no - b.camera!.no)[0];
+    releaseModels(data.objects);
     sounds.sync(data.objects, data.files);
     const first = instances.length;
     ui.setLevel([...(data.globalUi ?? []), ...(level.ui ?? [])]);
@@ -453,6 +476,9 @@ async function run(data: GameData) {
     eye.updateWorldMatrix(true, false);
     eye.matrixWorld.decompose(camera.position, camera.quaternion, new THREE.Vector3());
   };
+  const applyLod = () => sources.forEach((o, mesh) => {
+    if (o.type === "model") updateLod(mesh, camera, lod.enabled && o.lod !== false, [lod.near, lod.far]);
+  });
   let last: number | undefined;
   // 開発用の引き出し(エディタの再生ウィンドウ)からの操作と、状態の送信
   let paused = false, step = false, watching = false, sent = 0, frames = 0, fps = 0, since = 0;
@@ -473,7 +499,7 @@ async function run(data: GameData) {
     sent = time;
     const xyz = (v: THREE.Vector3) => v.toArray().map((n) => Math.round(n * 100) / 100).join(", ");
     parent.postMessage({ egm: "state", state: {
-      fps, paused, count: data.objects.length, level: levelId, levels: levels.map((l) => ({ id: l.id, name: l.name })),
+      fps, paused, count: data.objects.length, draws: renderer.info.render.calls, triangles: renderer.info.render.triangles, level: levelId, levels: levels.map((l) => ({ id: l.id, name: l.name })),
       vars: [...Object.entries(game.vars).map(([k, v]) => `${k} = ${show(v)}`), ...Object.entries(game.local).map(([k, v]) => `(ローカル) ${k} = ${show(v)}`)],
       objects: data.objects.slice(0, 200).map((o) => `${byId.get(o.id)!.name}(${xyz(byId.get(o.id)!.position)})`),
     } }, "*");
@@ -488,6 +514,7 @@ async function run(data: GameData) {
       ui.frame();
       follow(); // タイトル画面で止めていてもカメラを使う
       sounds.update(camera, (id) => byId.get(id));
+      applyLod();
       renderer.render(scene, camera);
       input.endFrame();
       return;
@@ -516,6 +543,7 @@ async function run(data: GameData) {
     ui.frame();
     follow();
     sounds.update(camera, (id) => byId.get(id));
+    applyLod();
     renderer.render(scene, camera);
     input.endFrame();
   });

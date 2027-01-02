@@ -1,7 +1,7 @@
 // UIの編集タブ。部品の一覧はオブジェクト一覧の場所、設定はインスペクタの場所に出す
 import { timeFx } from "./timefx";
 import { mediaType, type ProjectFile } from "../core/files";
-import { ACTIONS, centerOf, containerOf, cornersOf, descendants, newLayer, newNode, NODE_TYPES, parseUi, raise, uiName,
+import { ACTIONS, centerOf, containerOf, cornersOf, descendants, newLayer, newNode, NODE_TYPES, parseUi, raise, STICK_MODES, TOUCH_KEYS, uiName, VALUE_TYPES,
   type Layer, type NodeType, type Size, type UiDoc, type UiNode } from "../core/ui";
 import { renderLayer } from "../runtime/ui";
 import { button, createPopup, dialog, h } from "./dom";
@@ -497,7 +497,7 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
     if (nodes.length > 1) return props.replaceChildren(h("h3", {}, `${nodes.length}個を選択中`), actions);
     const n = nodes[0], l = layer();
     const set = (change: Partial<UiNode>) => edit(new Map([[n.id, change]]));
-    const num = (label: string, key: "x" | "y" | "w" | "h" | "rot" | "strokeWidth" | "radius" | "size" | "value" | "max", min = -100000) =>
+    const num = (label: string, key: "x" | "y" | "w" | "h" | "rot" | "strokeWidth" | "radius" | "size" | "value" | "max" | "min" | "step", min = -100000) =>
       field(label, numberInput(n[key], (v) => set({ [key]: Math.max(min, v) })));
     const colorInput = (label: string, key: "fill" | "color" | "stroke") => h("label", {}, label,
       h("span", { className: "row" }, h("input", { type: "color", value: n[key] || "#000000", onchange: (e: Event) => set({ [key]: (e.target as HTMLInputElement).value }) }),
@@ -534,6 +534,24 @@ export function createUiView(file: ProjectFile, o: { files(): ProjectFile[]; scr
       ...(texty ? [field(n.type === "input" ? "最初から入っている文字" : "文字({変数名}で値を表示)", h("textarea", { value: n.text, rows: 2, onchange: (e: Event) => set({ text: (e.target as HTMLTextAreaElement).value }) })),
         num("文字の大きさ", "size", 1), colorInput("文字の色", "color"), check("太字", n.bold, (v) => set({ bold: v })),
         field("揃え", choice(n.align, [["left", "左"], ["center", "中央"], ["right", "右"]], (v) => set({ align: v as UiNode["align"] })))] : []),
+      ...(["message", "panel", "check", "toggle", "slider", "stepper", "color", "ring", "time", "keybutton"].includes(n.type)
+        ? [field("文字({変数名}で値を表示)", h("textarea", { value: n.text, rows: 2, onchange: (e: Event) => set({ text: (e.target as HTMLTextAreaElement).value }) }))] : []),
+      ...(["message", "panel", "check", "toggle", "slider", "stepper", "select", "radio", "color", "ring", "time", "keybutton", "volume", "lod"].includes(n.type)
+        ? [num("文字の大きさ", "size", 1), colorInput("文字の色", "color"), check("太字", n.bold, (v) => set({ bold: v }))] : []),
+      ...(n.type === "stars" ? [num("星の大きさ", "size", 1)] : []),
+      ...(n.type === "select" || n.type === "radio" ? [field("選択肢(1行に1つ)", h("textarea", { value: n.options, rows: 4, onchange: (e: Event) => set({ options: (e.target as HTMLTextAreaElement).value }) })),
+        field("最初に選ぶもの(空なら一番上)", textInput(n.choice, (v) => set({ choice: v.trim() })))] : []),
+      ...(n.type === "color" ? [field("最初の色", h("input", { type: "color", value: n.choice || "#ffffff", onchange: (e: Event) => set({ choice: (e.target as HTMLInputElement).value }) }))] : []),
+      ...(n.type === "check" || n.type === "toggle" ? [check("最初からON", n.value > 0, (v) => set({ value: v ? 1 : 0 }))] : []),
+      ...(n.type === "slider" || n.type === "stepper" ? [num("最小値", "min"), num("最大値", "max"), num("きざみ", "step", 0), num("最初の値", "value")] : []),
+      ...(n.type === "stars" ? [num("星の数", "max", 1), num("最初の値", "value", 0)] : []),
+      ...(n.type === "ring" ? [num("現在値", "value"), num("最大値", "max")] : []),
+      ...(n.type === "time" ? [num("秒数", "value", 0)] : []),
+      ...(n.type === "message" ? [num("1秒に出す文字数(0はまとめて)", "value", 0)] : []),
+      ...(VALUE_TYPES.includes(n.type) && n.type !== "input" || n.type === "ring" || n.type === "time"
+        ? [field("変数名(値を入れる・表示する)", textInput(n.variable, (v) => set({ variable: v.trim() })))] : []),
+      ...(n.type === "keybutton" ? [field("押すキー", choice(n.key, TOUCH_KEYS, (v) => set({ key: v })))] : []),
+      ...(n.type === "stick" ? [field("動かすキー", choice(n.key, STICK_MODES, (v) => set({ key: v })))] : []),
       ...(n.type === "image" ? [field("画像", choice(n.asset ?? "", [["", "(選んでください)"], ...o.files().filter((f) => mediaType(f) === "image").map((f): [string, string] => [f.id, f.name])], (v) => set({ asset: v || undefined })))] : []),
       ...(n.type === "gauge" ? [field("変数名", textInput(n.variable, (v) => set({ variable: v.trim() }))), num("現在値", "value"), num("最大値", "max")] : []),
       ...(n.type !== "text" ? [colorInput(n.type === "gauge" ? "ゲージの色" : "塗りの色", "fill"), colorInput("線の色", "stroke"), num("線の太さ", "strokeWidth", 0)]

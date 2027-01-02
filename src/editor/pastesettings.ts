@@ -16,5 +16,6 @@ export function applySettings(target: SceneObject, source: SceneObject): SceneOb
   if (o.text && s.text) o.text = { ...s.text, content: o.text.content };
   if (o.camera && s.camera) o.camera = { ...s.camera, no: o.camera.no };
   if (o.type === "sound" && s.type === "sound") Object.assign(o, { muted: s.muted, falloff: s.falloff });
+  if (o.type === s.type && s.data) o.data = s.data;
   return o;
 }

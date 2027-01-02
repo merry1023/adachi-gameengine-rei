@@ -2,7 +2,7 @@
 import * as Blockly from "blockly/core";
 import { javascriptGenerator as gen, Order } from "blockly/javascript";
 import type { ProjectFile } from "../core/files";
-import { parseUi, uiName } from "../core/ui";
+import { parseUi, uiName, VALUE_TYPES } from "../core/ui";
 
 type Kind = "screen" | "layer" | "node" | "button" | "input";
 const refs: Record<Kind, [string, string][]> = { screen: [], layer: [], node: [], button: [], input: [] };
@@ -20,8 +20,8 @@ export function setUiFiles(files: ProjectFile[]) {
       for (const n of l.nodes) {
         const entry: [string, string] = [`${name} / ${n.name}`, `${f.id}/${n.id}`];
         refs.node.push(entry);
-        if (n.type === "button") refs.button.push(entry);
-        if (n.type === "input") refs.input.push(entry);
+        if (n.type === "button" || n.type === "message") refs.button.push(entry);
+        if (VALUE_TYPES.includes(n.type)) refs.input.push(entry);
       }
     }
   }
@@ -87,6 +87,6 @@ block("egm_ui_click", (b) => {
   b.appendStatementInput("DO");
 }, () => "");
 block("egm_ui_input", (b) => {
-  b.appendDummyInput().appendField("入力欄").appendField(refField("input"), "REF").appendField("の文字が変わったとき");
+  b.appendDummyInput().appendField("部品").appendField(refField("input"), "REF").appendField("の値が変わったとき");
   b.appendStatementInput("DO");
 }, () => "");

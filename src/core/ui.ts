@@ -1,9 +1,21 @@
 // UIファイル(.ui)の形式と、配置・重なりの計算
 import type { ProjectFile } from "./files";
 
-export const NODE_TYPES = { text: "文字", image: "画像", button: "ボタン", gauge: "ゲージ", rect: "正方形", circle: "円", input: "入力欄" } as const;
+export const NODE_TYPES = {
+  text: "文字", image: "画像", button: "ボタン", input: "入力欄", message: "メッセージ欄", panel: "ウィンドウ",
+  check: "チェックボックス", toggle: "スイッチ", slider: "スライダー", stepper: "数の増減", select: "プルダウン", radio: "ラジオボタン", color: "色選び", stars: "星の評価",
+  gauge: "ゲージ", ring: "円ゲージ", time: "時間表示",
+  rect: "正方形", circle: "円", triangle: "三角形", star: "星", line: "線",
+  keybutton: "タッチボタン", stick: "タッチスティック", volume: "音量設定", lod: "LOD設定",
+} as const;
 export type NodeType = keyof typeof NODE_TYPES;
-export const ACTIONS = { "": "なし(スクリプトで使う)", change: "UIを切り替える", show: "UIを重ねて表示", close: "UIを閉じる", back: "前のUIに戻る", restart: "最初からやり直す" } as const;
+export const ACTIONS = { "": "なし(スクリプトで使う)", change: "UIを切り替える", show: "UIを重ねて表示", close: "UIを閉じる", back: "前のUIに戻る", restart: "最初からやり直す", fullscreen: "全画面表示を切り替える" } as const;
+/** プレイヤーが値を変えられる部品(onInputが呼ばれる) */
+export const VALUE_TYPES: NodeType[] = ["input", "check", "toggle", "slider", "stepper", "select", "radio", "color", "stars"];
+/** タッチ操作の部品に割り当てられるキー */
+export const TOUCH_KEYS: [string, string][] = [["Space", "スペース"], ["Enter", "Enter"], ["ShiftLeft", "Shift"], ["KeyW", "W"], ["KeyA", "A"], ["KeyS", "S"], ["KeyD", "D"],
+  ["ArrowUp", "↑"], ["ArrowDown", "↓"], ["ArrowLeft", "←"], ["ArrowRight", "→"], ["KeyZ", "Z"], ["KeyX", "X"], ["KeyE", "E"], ["KeyF", "F"], ["KeyR", "R"]];
+export const STICK_MODES: [string, string][] = [["wasd", "WASDキー"], ["arrows", "矢印キー"]];
 
 export interface UiNode {
   id: string; name: string; type: NodeType; parent?: string;
@@ -15,6 +27,9 @@ export interface UiNode {
   asset?: string;
   placeholder: string; multiline: boolean; maxLength: number; // 入力欄(maxLength 0は無制限)
   variable: string; value: number; max: number;
+  min: number; step: number; // スライダーと数の増減
+  options: string; choice: string; // 選択肢(1行に1つ)と、選んでいる値(色選びは色)
+  key: string; // タッチ操作の部品が押すキー
   action: keyof typeof ACTIONS; target: string;
 }
 export interface Layer { id: string; name: string; pause: boolean; hidden: boolean; nodes: UiNode[] } // nodesは後ろほど手前
@@ -26,21 +41,59 @@ export const fill = (text: string, vars: Record<string, unknown>) =>
 /** 入力欄に表示している文字。変数名があれば変数の値 */
 export const inputText = (n: UiNode, vars: Record<string, unknown>) => (n.variable && Object.hasOwn(vars, n.variable) ? String(vars[n.variable]) : n.text);
 
+// 値を持つ部品は、変数名があれば変数が優先
+const raw = (n: UiNode, vars: Record<string, unknown>) => (n.variable && Object.hasOwn(vars, n.variable) ? vars[n.variable] : undefined);
+export const numberOf = (n: UiNode, vars: Record<string, unknown>) => Number(raw(n, vars) ?? n.value) || 0;
+export const isOn = (n: UiNode, vars: Record<string, unknown>) => {
+  const v = raw(n, vars);
+  return v === undefined ? n.value > 0 : !!v && v !== "false" && v !== "0";
+};
+export const optionsOf = (n: UiNode) => n.options.split("\n").map((o) => o.trim()).filter(Boolean);
+export const choiceOf = (n: UiNode, vars: Record<string, unknown>) => String(raw(n, vars) ?? (n.choice || (n.type === "color" ? "#ffffff" : optionsOf(n)[0] ?? "")));
+
 export interface Size { width: number; height: number }
 export const uiName = (f: ProjectFile) => f.name.replace(/\.ui$/i, "");
 export const newLayer = (name: string): Layer => ({ id: crypto.randomUUID(), name, pause: false, hidden: false, nodes: [] });
 export const emptyUi = (): UiDoc => ({ order: 0, startHidden: false, fit: false, layers: [newLayer("レイヤー1")] });
 
+// 部品ごとの初期値。ここにない項目は下の共通の値になる
+const DEFAULTS: Partial<Record<NodeType, Partial<UiNode>>> = {
+  text: { w: 320, h: 64, text: "テキスト", size: 40 },
+  image: { w: 200, h: 200 },
+  button: { w: 240, h: 72, fill: "#2563eb", radius: 12, text: "ボタン" },
+  gauge: { w: 320, h: 32, fill: "#22c55e" },
+  rect: { w: 200, h: 200, fill: "#1e293b" },
+  circle: { w: 200, h: 200, fill: "#1e293b" },
+  input: { w: 320, h: 56, fill: "#ffffff", color: "#111827", stroke: "#2563eb", strokeWidth: 2, radius: 8, bold: false, align: "left", placeholder: "文字を入力" },
+  message: { w: 900, h: 200, fill: "#1e293b", radius: 12, text: "ここにメッセージが表示されます。", bold: false, value: 30, stroke: "#ffffff", strokeWidth: 2 },
+  panel: { w: 500, h: 360, fill: "#1e293b", radius: 12, text: "ウィンドウ" },
+  check: { w: 320, h: 48, fill: "#2563eb", text: "チェックボックス", value: 0 },
+  toggle: { w: 320, h: 56, fill: "#22c55e", text: "スイッチ", value: 0 },
+  slider: { w: 420, h: 48, fill: "#2563eb", text: "スライダー" },
+  stepper: { w: 360, h: 64, fill: "#2563eb", text: "数", value: 1, max: 10 },
+  select: { w: 320, h: 56, fill: "#1e293b", radius: 8 },
+  radio: { w: 320, h: 160, fill: "#2563eb" },
+  color: { w: 320, h: 56, fill: "#2563eb", text: "色", choice: "#ff0000" },
+  stars: { w: 320, h: 64, fill: "#facc15", size: 48, value: 3, max: 5 },
+  ring: { w: 160, h: 160, fill: "#22c55e" },
+  time: { w: 240, h: 64, size: 40, value: 0 },
+  triangle: { w: 200, h: 180, fill: "#1e293b" },
+  star: { w: 200, h: 200, fill: "#facc15" },
+  line: { w: 320, h: 24, fill: "#ffffff", strokeWidth: 4 },
+  keybutton: { w: 120, h: 120, fill: "#0f172a", radius: 60, text: "ジャンプ", size: 24, opacity: 0.8 },
+  stick: { w: 200, h: 200, fill: "#94a3b8", key: "wasd", opacity: 0.8 },
+  volume: { w: 420, h: 280, fill: "#2563eb", radius: 12, size: 24 },
+  lod: { w: 420, h: 200, fill: "#1e293b", radius: 12, size: 24 },
+};
+
 export function newNode(type: NodeType, name: string): UiNode {
-  const [w, h] = { text: [320, 64], image: [200, 200], button: [240, 72], gauge: [320, 32], rect: [200, 200], circle: [200, 200], input: [320, 56] }[type];
-  const input = type === "input";
   return {
-    id: crypto.randomUUID(), name, type, ax: 0.5, ay: 0.5, x: 0, y: 0, w, h, rot: 0,
-    placeholder: input ? "文字を入力" : "", multiline: false, maxLength: 0,
-    fill: input ? "#ffffff" : type === "button" ? "#2563eb" : type === "gauge" ? "#22c55e" : type === "rect" || type === "circle" ? "#1e293b" : "",
-    color: input ? "#111827" : "#ffffff", stroke: input ? "#2563eb" : "#000000", strokeWidth: input ? 2 : 0, radius: type === "button" ? 12 : input ? 8 : 0, opacity: 1,
-    text: type === "text" ? "テキスト" : type === "button" ? "ボタン" : "", size: type === "text" ? 40 : 28, bold: !input, align: input ? "left" : "center",
-    variable: "", value: 50, max: 100, action: "", target: "",
+    id: crypto.randomUUID(), name, type, ax: 0.5, ay: 0.5, x: 0, y: 0, w: 200, h: 200, rot: 0,
+    placeholder: "", multiline: false, maxLength: 0,
+    fill: "", color: "#ffffff", stroke: "#000000", strokeWidth: 0, radius: 0, opacity: 1,
+    text: "", size: 28, bold: true, align: "center",
+    variable: "", value: 50, max: 100, min: 0, step: 1, options: "選択肢1\n選択肢2\n選択肢3", choice: "", key: "Space", action: "", target: "",
+    ...DEFAULTS[type],
   };
 }
 

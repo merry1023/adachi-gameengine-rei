@@ -1,7 +1,8 @@
 // スクリプトから、インスペクタの内容・画像と動画・音量を変える機能
+import { kindOf, parseValue } from "../core/objectkinds";
 import type * as THREE from "three";
 import { mediaType, type ProjectFile } from "../core/files";
-import { ALIGNS, FACES, FONTS, SHAPE_FACES, isShape, type Face, type SceneObject, type TextData } from "../core/scene";
+import { ALIGNS, FACES, FONTS, SHAPE_FACES, isShape, type Face, type SceneObject, type TextData, TEXT_DEFAULTS } from "../core/scene";
 import { createGameAudio, type AudioInfo } from "./audio";
 import { applyAppearance, type createSounds } from "./shapes";
 import { playVideo, videoState, videosOf } from "./surface";
@@ -31,6 +32,7 @@ export function createGameApi(files: ProjectFile[], info: Record<string, AudioIn
   meshes: () => THREE.Mesh[], sounds: ReturnType<typeof createSounds>) {
   const audio = createGameAudio(files, info);
   let videoVolume = 1;
+  const levels: Record<Target, number> = { bgm: 100, se: 100, ambient: 100, video: 100, all: 100 };
   /** オブジェクトの現在の状態 */
   const state = (obj: THREE.Object3D | null | undefined): SceneObject => {
     const o = obj?.userData.object as SceneObject | undefined;
@@ -161,9 +163,19 @@ export function createGameApi(files: ProjectFile[], info: Record<string, AudioIn
       refresh(mesh);
     });
     volumeOf(mesh); // 再生中に生成したものにも、動画の音量を反映する
+    const kind = kindOf(o.type);
+    for (const field of kind?.fields ?? []) {
+      prop(field.key, () => o.data![field.key], (v: unknown) => {
+        const next = parseValue(field, v);
+        if (next === undefined) throw new Error(`${field.label}の指定が違います: ${v}`);
+        if (next === o.data![field.key]) return;
+        o.data = { ...o.data, [field.key]: next };
+        refresh(mesh);
+      });
+    }
     if (o.type !== "text") return;
     const text = <K extends keyof TextData>(name: string, key: K, parse: (v: unknown) => TextData[K]) =>
-      prop(name, () => o.text![key], (v: unknown) => {
+      prop(name, () => o.text![key] ?? (TEXT_DEFAULTS as Partial<TextData>)[key], (v: unknown) => {
         const next = parse(v);
         // 毎フレーム代入されても、変わらなければ作り直さない
         if (next === o.text![key]) return;
@@ -175,6 +187,10 @@ export function createGameApi(files: ProjectFile[], info: Record<string, AudioIn
     text("background", "background", color);
     text("showBackground", "showBackground", bool);
     text("bold", "bold", bool);
+    text("italic", "italic", bool);
+    text("outline", "outline", (v) => number(v, 0, 50));
+    text("outlineColor", "outlineColor", color);
+    text("lineHeight", "lineHeight", (v) => number(v, 0.5, 5));
     text("align", "align", (v) => choose(ALIGNS, v, "文字揃え"));
     text("font", "font", (v) => choose(FONTS, v, "フォント"));
   };
@@ -184,9 +200,12 @@ export function createGameApi(files: ProjectFile[], info: Record<string, AudioIn
     audio: {
       ...audio,
       /** 種類ごとの音量(0〜100)。allは全部まとめて */
+      /** 今の音量(0〜100) */
+      getVolume: (target: Target) => levels[target] ?? 100,
       volume(target: Target, percent: number) {
         if (!VOLUMES.includes(target)) throw new Error(`音量の対象が違います: ${target}`);
         const value = ratio(percent);
+        for (const t of VOLUMES) if (target === t || target === "all") levels[t] = value * 100;
         const is = (t: Target) => target === t || target === "all";
         if (is("bgm")) audio.setVolume("bgm", value);
         if (is("se")) audio.setVolume("se", value);

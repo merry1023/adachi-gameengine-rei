@@ -1,4 +1,5 @@
 import { DEFAULT_LAST_ORDER, LAST_ORDERS, type Project } from "../core/project";
+import { lodSettings } from "../core/lod";
 import { saveProject } from "../core/storage";
 import { dialog, h, ruby } from "./dom";
 
@@ -34,4 +35,17 @@ export async function updateProjectSettings(p: Project) {
     screen: { width: Number(w.value), height: Number(ht.value) }, startLevelId: start.value, lastOrder: Number(last.value) });
   await saveProject(p);
   return true;
+}
+
+/** 遠くの3Dモデルを軽くする設定(このプロジェクト全体)。pを直接書き換える */
+export async function lodDialog(p: Project) {
+  const now = lodSettings(p.lod);
+  const number = (value: number, min: number, max?: number) =>
+    h("input", { type: "number", step: "any", required: true, min: String(min), ...(max && { max: String(max) }), value: String(value) });
+  const near = number(now.distances[0], 0), nearRatio = number(now.ratios[0], 1, 100);
+  const far = number(now.distances[1], 0), farRatio = number(now.ratios[1], 1, 100);
+  if (!(await dialog("LOD設定", "保存", field("中距離になる距離(㍍)", near), field("中距離のポリゴン(%)", nearRatio),
+    field("遠距離になる距離(㍍)", far), field("遠距離のポリゴン(%)", farRatio)))) return;
+  p.lod = lodSettings({ distances: [near.valueAsNumber, far.valueAsNumber], ratios: [nearRatio.valueAsNumber, farRatio.valueAsNumber] });
+  await saveProject(p);
 }

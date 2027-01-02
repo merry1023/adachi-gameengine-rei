@@ -1,6 +1,9 @@
+import { kindOf } from "../core/objectkinds";
 import * as THREE from "three";
+import { clone as cloneModel } from "three/addons/utils/SkeletonUtils.js";
 import type { ProjectFile } from "../core/files";
 import { loadModel } from "./models";
+import type { MeshLod } from "../core/lod";
 import { primitive } from "../core/mesh";
 import type { MeshData, SceneObject, Shape } from "../core/scene";
 import { faceAssets, releaseMedia, syncMedia, turnFaces, textSurface } from "./surface";
@@ -77,6 +80,7 @@ function speakerTexture(muted: boolean) {
 
 const disposeMaterial = (material: THREE.Material | THREE.Material[]) => {
   for (const m of [material].flat()) {
+    if (m.userData.shared) continue;
     const map = (m as THREE.MeshBasicMaterial).map;
     if (map && !map.userData.shared) map.dispose();
     m.dispose();
@@ -88,7 +92,8 @@ export function disposeMesh(mesh: THREE.Mesh) {
     if (child.userData.isObject) continue; // maidは別のオブジェクトなので残す
     child.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
-      o.geometry.dispose();
+      if (!o.geometry.userData.shared) o.geometry.dispose();
+      if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose(); // 骨は複製ごとに別
       disposeMaterial(o.material);
     });
     mesh.remove(child);
@@ -114,8 +119,121 @@ export function applyObject(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile
   applyAppearance(mesh, o, files, editor);
 }
 
+// 同じ画像を何個置いても、読み込みとGPUへの転送は1回にする
+const imageSources = new Map<string, { source: THREE.Source<HTMLImageElement>; ready: Promise<unknown> }>();
+function sharedImage(data: string) {
+  let entry = imageSources.get(data);
+  if (!entry) {
+    const image = new Image();
+    image.src = data;
+    entry = { source: new THREE.Source(image), ready: image.decode() };
+    imageSources.set(data, entry);
+  }
+  const map = new THREE.Texture();
+  map.source = entry.source;
+  map.colorSpace = THREE.SRGBColorSpace;
+  entry.ready.then(() => { map.needsUpdate = true; }, () => {});
+  return map;
+}
+
+// LOD: エディタで作った軽い版(番号の並びだけ)を、頂点はそのまま使って切り替える
+let lodData: Record<string, MeshLod[]> = {};
+const lodsOf = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry[]>(); // どの段階からも、全段階を引ける
+export const setModelLods = (data: Record<string, MeshLod[]> | undefined) => { lodData = data ?? {}; };
+
+function addLods(object: THREE.Object3D, meshes: MeshLod[]) {
+  let n = 0;
+  object.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const data = meshes[n++];
+    const base: THREE.BufferGeometry = o.geometry;
+    // 読み込みのたびに同じ順番になるが、頂点数が違えば使わない
+    if (!data || lodsOf.has(base) || base.attributes.position?.count !== data.vertices) return;
+    if (!base.boundingSphere) base.computeBoundingSphere();
+    const levels = [base, ...data.levels.map(({ index, groups }) => {
+      const g = new THREE.BufferGeometry();
+      for (const [name, attribute] of Object.entries(base.attributes)) g.setAttribute(name, attribute);
+      g.morphAttributes = base.morphAttributes;
+      g.morphTargetsRelative = base.morphTargetsRelative;
+      g.setIndex(new THREE.BufferAttribute(index, 1));
+      groups.forEach((group) => g.addGroup(...group));
+      g.boundingSphere = base.boundingSphere;
+      g.userData.shared = true;
+      return g;
+    })];
+    for (const g of levels) lodsOf.set(g, levels);
+  });
+}
+
+/** カメラからの距離に合わせて細かさを切り替える。平行投影と「LODを適用する」がOFFの物は元のまま */
+export function updateLod(mesh: THREE.Object3D, camera: THREE.Camera, enabled: boolean, distances: number[]) {
+  let level = 0;
+  if (enabled && camera instanceof THREE.PerspectiveCamera) {
+    const distance = camera.position.distanceTo(mesh.getWorldPosition(position));
+    const now: number = mesh.userData.lod ?? 0;
+    // 境目で行ったり来たりしないように、戻るときは少し近づくまで待つ
+    level = distances.filter((d, i) => distance > (i < now ? d * 0.9 : d)).length;
+  }
+  mesh.userData.lod = level;
+  mesh.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || o === mesh) return;
+    const levels = lodsOf.get(o.geometry);
+    if (levels) o.geometry = levels[Math.min(level, levels.length - 1)];
+  });
+}
+const position = new THREE.Vector3();
+
+// ゲーム中は、同じモデルを何個置いても読み込みは1回にして、形と材質を共有する
+type Loaded = Awaited<ReturnType<typeof loadModel>>;
+const models = new Map<string, { data: string; ready: Promise<Loaded> }>();
+function sharedModel(file: ProjectFile, siblings: ProjectFile[]) {
+  let entry = models.get(file.id);
+  if (!entry || entry.data !== file.data) {
+    const ready = loadModel(file, siblings, new Set()).then((loaded) => {
+      if (lodData[file.id]) addLods(loaded.object, lodData[file.id]);
+      loaded.object.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        o.geometry.userData.shared = true;
+        for (const m of [o.material].flat() as THREE.Material[]) m.userData.shared = true;
+      });
+      return loaded;
+    });
+    models.set(file.id, entry = { data: file.data!, ready });
+  }
+  return entry.ready.then(({ object }) => ({ object: cloneModel(object) }));
+}
+
+/** どのオブジェクトも使っていないモデルを解放する(レベルを切り替えた後に呼ぶ) */
+export function releaseModels(objects: SceneObject[]) {
+  const used = new Set(objects.flatMap((o) => (o.type === "model" ? [o.asset] : [])));
+  for (const [id, entry] of models) {
+    if (used.has(id)) continue;
+    models.delete(id);
+    entry.ready.then(({ object }) => object.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      for (const g of lodsOf.get(o.geometry) ?? [o.geometry]) g.dispose();
+      for (const m of [o.material].flat() as THREE.Material[]) {
+        for (const value of Object.values(m)) if (value instanceof THREE.Texture) value.dispose();
+        m.dispose();
+      }
+    }), () => {});
+  }
+}
+
 /** 位置・回転・拡大率は変えずに、見た目だけを反映する(スクリプトからの変更にも使う) */
 export function applyAppearance(mesh: THREE.Mesh, o: SceneObject, files: ProjectFile[], editor = false) {
+  const kind = kindOf(o.type);
+  if (kind) { // 増やした種類は、定義のbuildで見た目を作る
+    const key = JSON.stringify([o.type, o.data, o.color]);
+    if (mesh.userData.key === key) return;
+    mesh.userData.key = key;
+    const made = kind.build(o.data!, o.color);
+    mesh.geometry.dispose();
+    disposeMaterial(mesh.material);
+    mesh.geometry = made.geometry;
+    mesh.material = made.material;
+    return;
+  }
   const image = o.type === "image" ? files.find((f) => f.id === o.asset)?.data : undefined;
   const model = o.type === "model" ? files.find((f) => f.id === o.asset) : undefined;
   const faces = faceAssets(o, files);
@@ -149,7 +267,9 @@ export function applyAppearance(mesh: THREE.Mesh, o: SceneObject, files: Project
       const holder = new THREE.Group();
       mesh.add(holder);
       const siblings = files.filter((f) => f.parent === model?.parent);
-      mesh.userData.ready = (model?.data ? loadModel(model, siblings, new Set()) : Promise.reject(new Error("ファイルがありません")))
+      // エディタは素材の差し替えが多いので、画像と同じくその都度読み込む
+      const load = () => (editor ? loadModel(model!, siblings, new Set()) : sharedModel(model!, siblings));
+      mesh.userData.ready = (model?.data ? load() : Promise.reject(new Error("ファイルがありません")))
         .then(({ object }) => {
           if (/\.fbx$/i.test(model!.name)) object.scale.multiplyScalar(0.01); // FBXはcm単位が多い
           holder.add(object);
@@ -160,8 +280,9 @@ export function applyAppearance(mesh: THREE.Mesh, o: SceneObject, files: Project
         });
     } else if (o.type === "image") {
       // 素材が削除されていたら紫の板にする
-      const map = image ? new THREE.TextureLoader().load(image) : null;
-      if (map) map.colorSpace = THREE.SRGBColorSpace;
+      // エディタは素材の差し替えが多いので、ためこまないようにその都度読み込む
+      const map = !image ? null : editor ? new THREE.TextureLoader().load(image) : sharedImage(image);
+      if (map && editor) map.colorSpace = THREE.SRGBColorSpace;
       mesh.material = new THREE.MeshBasicMaterial({ map, transparent: true, alphaTest: 0.01, side: THREE.DoubleSide });
     } else if (o.type === "text") {
       mesh.material = new THREE.MeshBasicMaterial({ map: label!.texture, transparent: true, alphaTest: 0.01, side: THREE.DoubleSide });
@@ -209,6 +330,13 @@ export function createSounds() {
   const context = new AudioContext();
   const master = context.createGain();
   master.connect(context.destination);
+  // 同じ音は1回だけ展開して使い回す
+  const buffers = new Map<string, Promise<AudioBuffer>>();
+  const decode = (data: string) => {
+    let buffer = buffers.get(data);
+    if (!buffer) buffers.set(data, buffer = fetch(data).then((r) => r.arrayBuffer()).then((b) => context.decodeAudioData(b)));
+    return buffer;
+  };
   const source = new THREE.Vector3(), forward = new THREE.Vector3(), up = new THREE.Vector3();
   let paused = false;
   const resume = () => { if (!paused && context.state === "suspended") context.resume().catch(() => {}); };
@@ -224,7 +352,7 @@ export function createSounds() {
     if (panner) node.connect(panner).connect(master);
     else node.connect(master);
     let stopped = false;
-    fetch(data).then((r) => r.arrayBuffer()).then((b) => context.decodeAudioData(b)).then((buffer) => {
+    decode(data).then((buffer) => {
       if (stopped) return;
       node.buffer = buffer;
       node.start();
