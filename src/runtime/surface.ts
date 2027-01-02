@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { EXTRA_FONTS } from "../core/fonts";
 import { mediaType, type ProjectFile } from "../core/files";
-import { FACES, SHAPE_FACES, isShape, type Face, type SceneObject, type TextData } from "../core/scene";
+import { FACES, SHAPE_FACES, isShape, type Face, type SceneObject, type TextData, TEXT_DEFAULTS } from "../core/scene";
 
 const FONT_FAMILY: Record<TextData["font"], string> = {
   gothic: 'system-ui, "Noto Sans JP", sans-serif',
@@ -16,10 +16,12 @@ export function textSurface(t: TextData) {
   const canvas = document.createElement("canvas");
   const c = canvas.getContext("2d")!;
   const size = Math.min(500, Math.max(1, t.size));
-  const font = `${t.bold ? "bold " : ""}${size}px ${FONT_FAMILY[t.font]}`;
+  const extra = { ...TEXT_DEFAULTS, ...t };
+  const outline = Math.min(50, Math.max(0, Number(extra.outline) || 0));
+  const font = `${extra.italic ? "italic " : ""}${t.bold ? "bold " : ""}${size}px ${FONT_FAMILY[t.font]}`;
   const lines = t.content.split("\n");
   c.font = font;
-  const pad = size * 0.3, line = size * 1.3;
+  const pad = size * 0.3 + outline, line = size * Math.min(5, Math.max(0.5, Number(extra.lineHeight) || TEXT_DEFAULTS.lineHeight));
   const width = Math.max(size, ...lines.map((l) => c.measureText(l).width)) + pad * 2;
   const height = line * lines.length + pad * 2;
   // くっきりさせるため2倍で描く。長い文章は画像が大きくなりすぎないようにする
@@ -36,7 +38,13 @@ export function textSurface(t: TextData) {
   c.textBaseline = "middle";
   c.textAlign = t.align;
   const x = t.align === "left" ? pad : t.align === "right" ? width - pad : width / 2;
-  lines.forEach((l, i) => c.fillText(l, x, pad + line * (i + 0.5)));
+  c.lineJoin = "round";
+  c.lineWidth = outline * 2; // 内側半分は文字で隠れる
+  c.strokeStyle = extra.outlineColor;
+  lines.forEach((l, i) => {
+    if (outline) c.strokeText(l, x, pad + line * (i + 0.5));
+    c.fillText(l, x, pad + line * (i + 0.5));
+  });
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return { texture, width: width / 100, height: height / 100 };

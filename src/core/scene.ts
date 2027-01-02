@@ -15,7 +15,10 @@ export const ALIGNS = { left: "左揃え", center: "中央揃え", right: "右�
 export interface TextData {
   content: string; size: number; color: string; background: string; showBackground: boolean;
   bold: boolean; align: keyof typeof ALIGNS; font: keyof typeof FONTS;
+  // 後から増やした項目。古いデータにはないので省略できる
+  outline?: number; outlineColor?: string; lineHeight?: number; italic?: boolean;
 }
+export const TEXT_DEFAULTS = { outline: 0, outlineColor: "#000000", lineHeight: 1.3, italic: false };
 
 /** 画像・動画を表示できる面。indexは形状の面グループの番号(undefinedは全体) */
 export const FACES = { all: "すべての面", front: "前", back: "後ろ", right: "右", left: "左", top: "上", bottom: "下", side: "側面" } as const;

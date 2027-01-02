@@ -66,6 +66,35 @@ function explain(block: Blockly.BlockSvg) {
     ...(code ? [h("p", { className: "note" }, "作られるJavaScript:"), h("pre", { className: "block-code" }, code)] : []));
 }
 
+// 文字の連結とリストは、右クリックで入力欄を増減できる(歯車を開かなくてよい)
+for (const [id, step, label] of [["egm_add_input", 1, "入力欄を増やす"], ["egm_remove_input", -1, "入力欄を減らす"]] as const) {
+  type Joint = Blockly.BlockSvg & { itemCount_: number; saveExtraState(): object; loadExtraState(state: object): void };
+  const joint = (scope: Blockly.ContextMenuRegistry.Scope) => (scope as { block: Joint }).block;
+  registry.register({
+    id,
+    scopeType: Blockly.ContextMenuRegistry.ScopeType.BLOCK,
+    weight: 1,
+    displayText: label,
+    preconditionFn: (scope: Blockly.ContextMenuRegistry.Scope) => {
+      const b = joint(scope);
+      if (b.type !== "text_join" && b.type !== "lists_create_with") return "hidden";
+      return b.itemCount_ + step >= 1 ? "enabled" : "disabled";
+    },
+    callback: (scope: Blockly.ContextMenuRegistry.Scope) => {
+      const block = joint(scope);
+      const before = JSON.stringify(block.saveExtraState());
+      Blockly.Events.setGroup(true);
+      // 消える欄につながっているブロックは、先に外して残す
+      if (step < 0) block.getInput(`ADD${block.itemCount_ - 1}`)?.connection?.disconnect();
+      block.loadExtraState({ itemCount: block.itemCount_ + step });
+      block.initSvg();
+      block.render();
+      Blockly.Events.fire(new (Blockly.Events.get(Blockly.Events.BLOCK_CHANGE))(block, "mutation", null, before, JSON.stringify(block.saveExtraState())));
+      Blockly.Events.setGroup(false);
+    },
+  });
+}
+
 // テーマは同じ名前で2回登録できないので、ここで1回だけ作る
 const DARK = Blockly.Theme.defineTheme("egm-dark", {
   name: "egm-dark",

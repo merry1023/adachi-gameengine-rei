@@ -37,7 +37,7 @@ const CREATABLE = [["立方体", "box"], ["球", "sphere"], ["円柱", "cylinder
 const KIND_PROPS = [...new Map(Object.values(OBJECT_KINDS).flatMap((kind) =>
   kind.fields.map((f): [string, string[]] => [f.key, [`${kind.label}の${f.label}`, f.key]]))).values()];
 const TEXT_PROPS = [["文字の内容", "text"], ["フォントサイズ", "fontSize"], ["背景色", "background"], ["背景の表示", "showBackground"],
-  ["太字", "bold"], ["文字揃え", "align"], ["フォント", "font"]];
+  ["太字", "bold"], ["斜体", "italic"], ["縁取りの太さ", "outline"], ["縁取りの色", "outlineColor"], ["行間", "lineHeight"], ["文字揃え", "align"], ["フォント", "font"]];
 
 Blockly.common.defineBlocksWithJsonArray([
   event("egm_start", "開始したとき"),
@@ -309,3 +309,11 @@ Blockly.common.defineBlocksWithJsonArray([
 ]);
 gen.forBlock["egm_key_last"] = () => ["game.input.lastPressed()", Order.FUNCTION_CALL];
 gen.forBlock["egm_key_named"] = (b) => [`game.input.${b.getFieldValue("EDGE")}(String(${arg(b, "NAME", "''")}))`, Order.FUNCTION_CALL];
+
+// 引数: キーやボタンの名前を値として選ぶ
+Blockly.common.defineBlocksWithJsonArray([
+  { type: "egm_key_name", message0: "キー %1", args0: [dropdown("KEY", KEYS)], output: "String", colour: 180 },
+  { type: "egm_button_name", message0: "マウスの %1 ボタン", args0: [dropdown("BUTTON", [["左", "Mouse0"], ["中央", "Mouse1"], ["右", "Mouse2"]])], output: "String", colour: 180 },
+]);
+gen.forBlock["egm_key_name"] = (b) => [`'${b.getFieldValue("KEY")}'`, Order.ATOMIC];
+gen.forBlock["egm_button_name"] = (b) => [`'${b.getFieldValue("BUTTON")}'`, Order.ATOMIC];
