@@ -1,3 +1,4 @@
+import { shortcutOf } from "./shortcuts";
 import { createLogView } from "./logview";
 import { mediaType, newScript, uniqueName, type ProjectFile } from "../core/files";
 import { button, confirmDialog, dialog, h } from "./dom";
@@ -6,6 +7,7 @@ import { listenAll } from "./windows";
 interface Options {
   files(): ProjectFile[];
   save(): void;
+  travel(redo: boolean): void;
   open(file: ProjectFile): void;
   jump(place: import("../runtime/player").ErrorPlace): void;
   usage(id: string): string;
@@ -94,7 +96,7 @@ export function createContent(o: Options) {
     }
     const used = [...ids].map(o.usage).filter((u) => u !== "なし").join("、");
     if (!(await confirmDialog(`${targets.length > 1 ? `${targets.length}件` : `「${targets[0].name}」`}を削除しても大丈夫か。`,
-      h("p", {}, (targets.some((f) => f.kind === "folder") ? "中のファイルも削除します。" : "") + (used ? `使用中: ${used}。` : "") + "元に戻せません。")))) return;
+      h("p", {}, (targets.some((f) => f.kind === "folder") ? "中のファイルも削除します。" : "") + (used ? `使用中: ${used}。` : ""))))) return;
     const files = o.files();
     for (let i = files.length - 1; i >= 0; i--) if (ids.has(files[i].id)) files.splice(i, 1);
     picked.clear();
@@ -234,6 +236,11 @@ export function createContent(o: Options) {
   element.onkeydown = (e) => {
     e.stopPropagation(); // Deleteなどでオブジェクトが消えないように
     if (e.target instanceof HTMLInputElement || files.hidden) return;
+    const action = shortcutOf(e);
+    if (action === "undo" || action === "redo") {
+      e.preventDefault();
+      return o.travel(action === "redo");
+    }
     if ((e.ctrlKey || e.metaKey) && e.code === "KeyA") {
       e.preventDefault();
       grid.querySelectorAll<HTMLButtonElement>("button[data-id]").forEach((b) => picked.add(b.dataset.id!));

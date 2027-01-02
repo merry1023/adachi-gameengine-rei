@@ -1,3 +1,4 @@
+import { createHistory, type Step } from "./history";
 import { lodSettings, type MeshLod } from "../core/lod";
 import { kindOf, OBJECT_KINDS } from "../core/objectkinds";
 import { renameInBp, renameInJs, renameInUi } from "../core/rename";
@@ -46,18 +47,10 @@ export function createEditor(project: Project) {
   let level = project.levels.find((l) => l.id === project.startLevelId)!;
   let objects = cleanMasters(level.objects.filter(isSceneObject));
   let selected: string[] = [];
-  const past: string[] = [], future: string[] = [];
   const status = h("span", { role: "status" });
 
   const files = (project.files ??= []);
-  const snapshot = () => JSON.stringify([objects, level.scripts ?? [], project.globalScripts ?? [], level.ui ?? [], project.globalUi ?? [], project.stash ?? [], level.folders ?? []]);
-  const record = () => {
-    past.push(snapshot());
-    if (past.length > 100) past.shift();
-    future.length = 0;
-  };
   const setShared = (key: "level" | "global", ids: string[]) => {
-    record();
     if (key === "level") level.scripts = ids;
     else project.globalScripts = ids;
     save();
@@ -79,8 +72,15 @@ export function createEditor(project: Project) {
   };
   saveState.textContent = `最終保存 ${clock(project.updatedAt)}`;
   const unsaved = () => (saveState.textContent = "未保存の変更あり");
+  // 選んでいるレベルの中身を、projectに反映してから履歴を始める
+  level.objects = objects;
+  const history = createHistory(project);
   const save = () => {
     level.objects = objects;
+    history.record();
+    persist();
+  };
+  const persist = () => {
     status.textContent = ""; // 前の操作のお知らせを消す
     saveState.textContent = "保存中…";
     backup();
@@ -91,7 +91,6 @@ export function createEditor(project: Project) {
 
   /** 変更はすべてここを通す(元に戻す・保存のため) */
   const commit = (next: SceneObject[], select = selected) => {
-    record();
     objects = next;
     selected = select;
     save();
@@ -100,14 +99,40 @@ export function createEditor(project: Project) {
   const patch = (id: string, change: Partial<SceneObject>) =>
     commit(objects.map((o) => (o.id === id ? { ...o, ...change } : o)));
 
-  const travel = (from: string[], to: string[]) => {
-    const state = from.pop();
-    if (!state) return;
-    timeFx(from === past ? "undo" : "redo");
-    to.push(snapshot());
-    [objects, level.scripts, project.globalScripts, level.ui, project.globalUi, project.stash, level.folders] = JSON.parse(state);
-    save();
+  const travel = (redo: boolean) => {
+    // 開いているタブは、古い中身を書き戻さないように、変わったものを閉じて開き直す
+    const look = () => new Map(files.map((f) => [f.id, JSON.stringify([f.kind, f.kind === "js" || f.kind === "bp" || f.kind === "ui" ? "" : f.code, f.data?.length, f.data?.slice(-64)])]));
+    const levelsBefore = new Map(project.levels.map((l) => [l.id, JSON.stringify(l)]));
+    const seen = look();
+    level.objects = objects;
+    const step = history.travel(redo);
+    if (!step) return;
+    timeFx(redo ? "redo" : "undo");
+    // 変わったレベルを開く
+    const changed = project.levels.find((l) => l.id === level.id && levelsBefore.get(l.id) !== JSON.stringify(l))
+      ?? project.levels.find((l) => levelsBefore.get(l.id) !== JSON.stringify(l))
+      ?? project.levels.find((l) => l.id === level.id) ?? project.levels[0];
+    if (changed.id !== level.id && viewport.editing) viewport.stopEdit();
+    level = changed;
+    objects = cleanMasters(level.objects.filter(isSceneObject));
+    level.objects = objects;
+    selected = selected.filter((id) => objects.some((o) => o.id === id));
+    const now = look();
+    const stale = [...open.keys()].filter((id) => now.get(id) !== seen.get(id) || (redo ? step.neu : step.old)[id] !== undefined);
+    const active = current;
+    for (const id of stale) {
+      open.get(id)!.destroy();
+      open.delete(id);
+    }
+    if (stale.length) show(active && stale.includes(active) ? undefined : active);
+    const reopen = files.find((f) => f.id === active && stale.includes(f.id));
+    if (reopen) openFile(reopen);
+    const title = document.querySelector("h1");
+    if (title) title.textContent = project.name;
+    persist();
+    renderTabs();
     render();
+    content.render();
   };
 
   const chosen = () => objects.filter((o) => selected.includes(o.id));
@@ -297,31 +322,34 @@ export function createEditor(project: Project) {
     }), button("＋色を登録", () => set([...new Set([...(project.palette ?? []), color.value])])));
   };
 
-  /** 2つの状態の違いを、短い言葉にする */
-  const describe = (before: string, after: string) => {
-    const a = JSON.parse(before), b = JSON.parse(after);
-    if (a[5].length !== b[5].length && a[0].length !== b[0].length) return a[5].length < b[5].length ? "一時退避" : "退避スペースから戻す";
-    const old = new Map<string, SceneObject>(a[0].map((o: SceneObject) => [o.id, o]));
-    const next = new Map<string, SceneObject>(b[0].map((o: SceneObject) => [o.id, o]));
-    const names = (list: SceneObject[]) => (list.length > 2 ? `${list[0].name} ほか${list.length - 1}件` : list.map((o) => o.name).join("、"));
-    const added = [...next.values()].filter((o) => !old.has(o.id)), removed = [...old.values()].filter((o) => !next.has(o.id));
-    const changed = [...next.values()].filter((o) => old.has(o.id) && JSON.stringify(o) !== JSON.stringify(old.get(o.id)));
-    if (added.length) return `追加: ${names(added)}`;
-    if (removed.length) return `削除: ${names(removed)}`;
-    if (changed.length) return `変更: ${names(changed)}`;
-    return JSON.stringify([a[1], a[2]]) !== JSON.stringify([b[1], b[2]]) ? "スクリプトの付け替え" : "UIの変更";
+  /** 1手の内容を、短い言葉にする */
+  const describe = (step: Step) => {
+    const a = JSON.parse(step.before) as Project, b = JSON.parse(step.after) as Project;
+    const names = (list: { name: string }[]) => (list.length > 2 ? `${list[0].name} ほか${list.length - 1}件` : list.map((x) => x.name).join("、"));
+    const diff = (label: string, before: { id: string; name: string }[], after: { id: string; name: string }[]) => {
+      const old = new Map(before.map((x) => [x.id, x])), next = new Map(after.map((x) => [x.id, x]));
+      const added = after.filter((x) => !old.has(x.id)), removed = before.filter((x) => !next.has(x.id));
+      const changed = after.filter((x) => old.has(x.id) && JSON.stringify(x) !== JSON.stringify(old.get(x.id)));
+      return added.length ? `${label}の追加: ${names(added)}` : removed.length ? `${label}の削除: ${names(removed)}` : changed.length ? `${label}の変更: ${names(changed)}` : "";
+    };
+    const objectsOf = (p: Project) => p.levels.flatMap((l) => l.objects.filter(isSceneObject));
+    if ((a.stash?.length ?? 0) !== (b.stash?.length ?? 0) && objectsOf(a).length !== objectsOf(b).length) return (a.stash?.length ?? 0) < (b.stash?.length ?? 0) ? "一時退避" : "退避スペースから戻す";
+    return diff("オブジェクト", objectsOf(a), objectsOf(b))
+      || diff("ファイル", a.files ?? [], b.files ?? [])
+      || diff("レベル", a.levels.map((l) => ({ ...l, objects: [] })), b.levels.map((l) => ({ ...l, objects: [] })))
+      || "設定などの変更";
   };
 
   /** 操作履歴。選んだ時点まで、戻る・進む */
-  const history = () => {
-    const states = [...past, snapshot(), ...[...future].reverse()], now = past.length;
+  const showHistory = () => {
+    const steps = [...history.past, ...[...history.future].reverse()], now = history.past.length;
     const d = h("dialog", { className: "asset-dialog" });
     const close = () => { d.close(); d.remove(); };
-    const rows = states.map((state, i) => {
-      const b = button(i ? describe(states[i - 1], state) : "(最初の状態)", () => {
+    const rows = [undefined, ...steps].map((step, i) => {
+      const b = button(step ? describe(step) : "(最初の状態)", () => {
         close();
-        for (let n = now; n > i; n--) travel(past, future);
-        for (let n = now; n < i; n++) travel(future, past);
+        for (let n = now; n > i; n--) travel(false);
+        for (let n = now; n < i; n++) travel(true);
       });
       b.ariaPressed = String(i === now);
       return b;
@@ -341,7 +369,6 @@ export function createEditor(project: Project) {
       const master = next.find((o) => o.id === id)!.master;
       if (master && !ids.includes(master)) next = setMaster(next, id, undefined).objects;
     }
-    record();
     project.stash = [...(project.stash ?? []), ...next.filter((o) => ids.includes(o.id))];
     objects = next.filter((o) => !ids.includes(o.id));
     selected = [];
@@ -353,7 +380,6 @@ export function createEditor(project: Project) {
     const family = (id: string) => withMaids(project.stash ?? [], [id]);
     showStash(project.stash ?? [], (id) => {
       const ids = family(id);
-      record();
       for (const o of (project.stash ?? []).filter((o) => ids.includes(o.id))) {
         const copy = structuredClone(o);
         if (copy.camera && objects.some((x) => x.camera?.no === copy.camera!.no)) copy.camera.no = nextCameraNo(objects);
@@ -367,7 +393,6 @@ export function createEditor(project: Project) {
     }, (id) => void confirmDialog("退避中のオブジェクトを削除しても大丈夫か。").then((ok) => {
       if (!ok) return;
       const ids = family(id);
-      record();
       project.stash = project.stash!.filter((o) => !ids.includes(o.id));
       save();
       render();
@@ -461,7 +486,6 @@ export function createEditor(project: Project) {
 
   /** 付けてあるbpをjsに変換する。失敗した場合は、再生画面のログにエラーを出す */
   const setUi = (key: "level" | "global", ids: string[]) => {
-    record();
     if (key === "level") level.ui = ids;
     else project.globalUi = ids;
     save();
@@ -560,7 +584,6 @@ export function createEditor(project: Project) {
     level = next;
     objects = cleanMasters(level.objects.filter(isSceneObject));
     selected = [];
-    past.length = future.length = 0; // 元に戻すはレベルごと
     render();
   };
   const renderLevels = () => levelList.replaceChildren(...project.levels.map((l) => {
@@ -828,7 +851,6 @@ export function createEditor(project: Project) {
     },
   });
   function changeFolders(next: NonNullable<typeof level.folders>) {
-    record();
     level.folders = next;
     save();
     render();
@@ -848,7 +870,6 @@ export function createEditor(project: Project) {
   /** 中のオブジェクトとフォルダは、1つ上の階層に移す */
   function removeFolder(id: string) {
     const parent = level.folders?.find((f) => f.id === id)?.parent;
-    record();
     level.folders = (level.folders ?? []).filter((f) => f.id !== id).map((f) => (f.parent === id ? { ...f, parent } : f));
     objects = objects.map((o) => (o.folder === id ? { ...o, folder: parent } : o));
     save();
@@ -994,12 +1015,11 @@ export function createEditor(project: Project) {
     },
     open: (f) => openFile(f),
     async replace(from, to) {
-      if (!(await confirmDialog(`「${from.name}」の参照を「${to.name}」に置き換えても大丈夫か。`, h("p", {}, "全レベルとUIが対象です。元に戻せません。")))) return;
+      if (!(await confirmDialog(`「${from.name}」の参照を「${to.name}」に置き換えても大丈夫か。`, h("p", {}, "全レベルとUIが対象です。")))) return;
       level.objects = objects;
       const { count, changedFiles } = replaceAsset(project, from.id, to.id);
       for (const id of changedFiles) if (open.has(id)) await close(id, true); // 開いている古い内容で戻さない
       objects = cleanMasters(level.objects.filter(isSceneObject));
-      past.length = future.length = 0; // ほかのレベルも変わるので、元に戻すは使えない
       save();
       render();
       report(`${count}か所を置き換えました`);
@@ -1010,6 +1030,7 @@ export function createEditor(project: Project) {
     files: () => files, usage,
     inspect: (f) => { level.objects = objects; showUsage(f, assets); },
     save: () => { save(); renderTabs(); render(); },
+    travel: (redo) => travel(redo),
     place: (f: ProjectFile) => void place(f.id),
     removed: () => {
       // 1つずつ閉じると、残りの消えたタブを描こうとして失敗するので、まとめて外す
@@ -1084,15 +1105,23 @@ export function createEditor(project: Project) {
   }, { capture: true, signal: abort.signal });
   listenAll("keydown", (e) => {
     const t = e.target as HTMLElement;
-    // ファイルのタブを開いているウィンドウでは、オブジェクトを操作しない
-    if ((current && (e.view === window || !detached.has("scene"))) || t.closest(".cm-editor")) return;
-    if (t.matches("input, textarea, select") || t.ownerDocument.querySelector("dialog[open]")) return;
     const action = shortcutOf(e);
+    if (t.closest(".cm-editor") || t.ownerDocument.querySelector("dialog[open]")) return;
+    // 文字の入力中は、入力欄の元に戻すに任せる(チェックボックスや選択欄では全体を戻す)
+    if (t.matches("textarea, input:not([type=checkbox], [type=radio], [type=color], [type=range])")) return;
+    if (action === "undo" || action === "redo") {
+      // UIエディタとブロックエディタは、自分の元に戻すを使う
+      const kind = files.find((f) => f.id === current)?.kind;
+      if (e.defaultPrevented || kind === "ui" || t.closest(".injectionDiv, .blocklyWidgetDiv, .blocklyDropDownDiv, .bp-stage")) return;
+      e.preventDefault();
+      return travel(action === "redo");
+    }
+    // ファイルのタブを開いているウィンドウでは、オブジェクトを操作しない
+    if (current && (e.view === window || !detached.has("scene"))) return;
+    if (t.matches("input, select")) return;
     // ポリゴン編集中はオブジェクトの複製・削除をしない
     if (viewport.editing && (action === "delete" || action === "duplicate")) return e.preventDefault();
-    if (action === "undo") travel(past, future);
-    else if (action === "redo") travel(future, past);
-    else if (action === "duplicate") duplicate();
+    if (action === "duplicate") duplicate();
     else if (action === "selectAll" && !viewport.editing) select(objects.map((o) => o.id).filter(pickable));
     else if (action === "delete") remove();
     else return;
@@ -1203,9 +1232,9 @@ export function createEditor(project: Project) {
   };
   const menus: Parameters<typeof createMenubar>[0] = [
     ["ファイル", () => [["ホームへ戻る", () => { location.hash = ""; }]]],
-    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索・コマンド", search], ["アセットの確認(未使用・参照切れ)", inspectAssets], ["お気に入り", favorites], ["一時退避スペース", stashSpace], ["非表示をすべて解除", concealed.size ? revealAll : undefined], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["MANDAM", () => travel(past, future)], ["キング・クリムゾン", () => travel(future, past)], ["操作履歴", history],
+    ["編集", () => [["バックアップから復元", () => void restoreDialog(project.id).catch(() => report("復元できませんでした"))], ["検索・コマンド", search], ["アセットの確認(未使用・参照切れ)", inspectAssets], ["お気に入り", favorites], ["一時退避スペース", stashSpace], ["非表示をすべて解除", concealed.size ? revealAll : undefined], ["幻想殺し(イマジンブレイカー)", () => void imagineBreaker()], ["MANDAM", () => travel(false)], ["キング・クリムゾン", () => travel(true)], ["操作履歴", showHistory],
       ["複製", selected.length && !viewport.editing ? duplicate : undefined], ["削除", selected.length && !viewport.editing ? remove : undefined]]],
-    ["常識改変", () => [["常識改変を開く", async () => { if (await updateProjectSettings(project)) { document.querySelector("h1")!.textContent = project.name; backup(); } }]]],
+    ["常識改変", () => [["常識改変を開く", async () => { if (await updateProjectSettings(project)) { document.querySelector("h1")!.textContent = project.name; save(); } }]]],
     ["UI", () => [["新しいUIファイル", () => { content.element.hidden = false; element.classList.remove("no-content"); content.createUi(); }]]],
     ["ウィンドウレイアウト", () => [shown("樹形図の設計者(ツリーダイアグラム)", nav, "nav"), shown("インスペクタ", inspector, "aside"),
       shown("コンテンツ", content.element, "content"),
