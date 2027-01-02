@@ -75,9 +75,9 @@ export function createEditor(project: Project) {
   // 選んでいるレベルの中身を、projectに反映してから履歴を始める
   level.objects = objects;
   const history = createHistory(project);
-  const save = () => {
+  const save = (withCode = false) => {
     level.objects = objects;
-    history.record();
+    history.record(withCode);
     persist();
     manager.renderFile();
   };
@@ -658,9 +658,18 @@ export function createEditor(project: Project) {
     report: (message) => void report(message),
     rename: (scope, from, to) => renameVariable(scope === "globals" ? "vars" : "local", from, to),
     file: () => files.find((f) => f.id === current),
+    async edit(change) {
+      const f = files.find((x) => x.id === current);
+      if (!f) return;
+      await close(f.id, true); // 入力中の内容を保存してから書き換える
+      f.code = change(f.code ?? "");
+      save(true);
+      openFile(f);
+    },
   }, levelBar);
   /** スクリプトとUI内の変数名を書き換える。開いているタブは、書き戻されないように先に閉じる */
   async function renameVariable(root: "vars" | "local", from: string, to: string) {
+    const active = files.find((f) => f.id === current);
     for (const id of [...open.keys()]) {
       if (["js", "bp", "ui"].includes(files.find((f) => f.id === id)?.kind ?? "")) await close(id, true);
     }
@@ -679,6 +688,7 @@ export function createEditor(project: Project) {
       else if (f.kind === "bp") f.code = renameInBp(f.code, root, from, to);
       else if (f.kind === "ui" && root === "vars") f.code = renameInUi(f.code, from, to);
     }
+    if (active && !open.has(active.id)) queueMicrotask(() => openFile(active)); // 保存の後で開き直す
     if (skipped.length) report(`別のレベルでも使うため書き換えていません: ${skipped.join("、")}`);
   }
   let overlayId = "", gameView = false;
@@ -1060,7 +1070,7 @@ export function createEditor(project: Project) {
     if (!open.has(f.id)) {
       const changed = () => { save(); content.render(); };
       const view: View = f.kind === "bp" ? bpView(f)
-        : f.kind === "ui" ? createUiView(f, { files: () => files, screen: () => project.screen, save })
+        : f.kind === "ui" ? createUiView(f, { files: () => files, screen: () => project.screen, save: () => save() })
         : f.kind === "struct" ? createStructView(f, () => files, changed)
         : media === "text" ? createTextView(f, changed)
         : media === "model" ? modelView(f)

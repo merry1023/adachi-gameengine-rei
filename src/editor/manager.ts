@@ -1,7 +1,7 @@
 // オブジェクト一覧の下の管理ウィンドウ(変数・レベル)
 import { convert, VARIABLE_TYPES, type Variable, type VariableType } from "../core/variables";
 import { button, confirmDialog, h } from "./dom";
-import { scriptVariables } from "./scriptvars";
+import { addBpVariable, addJsVariable, isIdentifier, jsLiteral, renameBpVariable, renameJsVariable, scriptVariables, setJsValue, type Scope } from "./scriptvars";
 
 interface Options {
   globals(): Variable[];
@@ -11,6 +11,8 @@ interface Options {
   rename(scope: "globals" | "locals", from: string, to: string): Promise<void>;
   /** 開いているjs・bp・ui */
   file(): { name: string; kind: string; code?: string } | undefined;
+  /** 開いているファイルの中身を書き換える */
+  edit(change: (code: string) => string): Promise<void>;
 }
 
 export function createManager(o: Options, levelPane: HTMLElement) {
@@ -22,18 +24,18 @@ export function createManager(o: Options, levelPane: HTMLElement) {
     s.onchange = () => change(s.value);
     return s;
   };
-  const row = (v: Variable) => {
+  const row = (v: Variable, s: "globals" | "locals" = scope) => {
     const name = h("input", { value: v.name, ariaLabel: "変数名", maxLength: 40 });
     name.onchange = async () => {
       const next = name.value.trim();
-      if (!next || o[scope]().some((x) => x !== v && x.name === next)) {
+      if (!next || o[s]().some((x) => x !== v && x.name === next)) {
         o.report("変数名が空か、同じ名前があります");
         name.value = v.name;
         return;
       }
       const from = v.name;
       v.name = next;
-      await o.rename(scope, from, next);
+      await o.rename(s, from, next);
       o.save();
     };
     const type = select(v.type, VARIABLE_TYPES, (t) => {
@@ -52,29 +54,76 @@ export function createManager(o: Options, levelPane: HTMLElement) {
     }
     return h("div", { className: "var-row" }, name, type, value, button("削除", async () => {
       if (!(await confirmDialog(`変数「${v.name}」を削除しても大丈夫か。`))) return;
-      const list = o[scope]();
+      const list = o[s]();
       list.splice(list.indexOf(v), 1);
       o.save();
       render();
     }));
   };
   const used = h("div", { className: "used-vars" });
+  const create = (s: "globals" | "locals", name: string, type: VariableType = "number") => {
+    o[s]().push({ id: crypto.randomUUID(), name, type, value: convert("", type) });
+    o.save();
+    render();
+  };
+  const freeName = (taken: string[]) => {
+    let n = 1;
+    while (taken.includes(`変数${n}`)) n++;
+    return `変数${n}`;
+  };
+  /** ファイル内の変数(jsは値と型も編集できる) */
+  const fileRow = (kind: string, code: string, current: string) => {
+    const name = h("input", { value: current, ariaLabel: "変数名", maxLength: 40 });
+    name.onchange = async () => {
+      const next = name.value.trim();
+      const changed = next && next !== current && (kind === "bp" ? renameBpVariable(code, current, next) : isIdentifier(next) ? renameJsVariable(code, current, next) : undefined);
+      if (!changed) {
+        o.report("この名前には変えられません(使えない名前か、同じ名前があります)");
+        name.value = current;
+        return;
+      }
+      await o.edit(() => changed);
+    };
+    const literal = kind === "js" ? jsLiteral(code, current) : undefined;
+    if (!literal) return h("div", { className: "var-row" }, name, h("small", {}, kind === "js" ? "ファイル内(値は式)" : "ファイル内"));
+    const set = (type: VariableType, value: string | number | boolean) => void o.edit((c) => setJsValue(c, current, type, value));
+    const type = select(literal.type, VARIABLE_TYPES, (t) => set(t as VariableType, convert(literal.value, t as VariableType)), "型");
+    let value: HTMLElement;
+    if (literal.type === "boolean") value = select(literal.value, { false: "偽", true: "真" }, (x) => set("boolean", x === "true"), "値");
+    else {
+      const input = h("input", { type: literal.type === "number" ? "number" : "text", value: literal.value, ariaLabel: "値", step: "any" });
+      input.onchange = () => set(literal.type, convert(input.value, literal.type));
+      value = input;
+    }
+    return h("div", { className: "var-row" }, name, type, value);
+  };
   const renderFile = () => {
     const file = o.file();
     used.hidden = !file || !["js", "bp", "ui"].includes(file.kind);
     if (!file || used.hidden) return;
     const list = scriptVariables(file.kind, file.code ?? "");
-    const LABELS = { globals: "グローバル", locals: "ローカル", file: "ファイル内" };
-    used.replaceChildren(h("h3", {}, `「${file.name}」の変数`), ...(list.length ? list.map((v) => {
-      const known = v.scope === "file" ? undefined : o[v.scope]().find((x) => x.name === v.name);
-      const detail = v.scope === "file" ? "" : known ? `${VARIABLE_TYPES[known.type]} = ${known.value}` : "未登録";
-      return h("div", { className: "used-var" }, h("span", {}, v.name), h("small", {}, [LABELS[v.scope], detail].filter(Boolean).join(" / ")));
+    const LABELS = { globals: "グローバル", locals: "ローカル" };
+    const code = file.code ?? "";
+    const where: Record<string, string> = file.kind === "ui" ? { globals: "グローバル" } : { globals: "グローバル", locals: "ローカル", file: "ファイル内" };
+    const target = h("select", { ariaLabel: "作る変数の範囲" }, ...Object.entries(where).map(([v, text]) => h("option", { value: v }, text)));
+    const add = button("新規作成", () => {
+      const s = target.value as Scope;
+      if (s !== "file") return create(s, freeName(o[s]().map((x) => x.name)));
+      const name = freeName(list.map((x) => x.name));
+      void o.edit((c) => (file.kind === "js" ? addJsVariable(c, name) : addBpVariable(c, name)));
+    });
+    used.replaceChildren(h("h3", {}, `「${file.name}」の変数`), h("div", { className: "row" }, target, add), ...(list.length ? list.map((v) => {
+      if (v.scope === "file") return fileRow(file.kind, code, v.name);
+      const s = v.scope, known = o[s]().find((x) => x.name === v.name);
+      if (known) return h("div", {}, h("small", {}, LABELS[s]), row(known, s));
+      const type = select("number", VARIABLE_TYPES, () => {}, "型");
+      return h("div", {}, h("small", {}, `${LABELS[s]} / 未登録`), h("div", { className: "var-row" }, h("span", {}, v.name), type, button("登録", () => create(s, v.name, (type as HTMLSelectElement).value as VariableType))));
     }) : [h("p", { className: "note" }, "このファイルでは変数を使っていません。")]));
   };
   const render = () => {
     renderFile();
     const list = o[scope]();
-    rows.replaceChildren(...(list.length ? list.map(row) : [h("p", { className: "note" }, "変数はありません。")]));
+    rows.replaceChildren(...(list.length ? list.map((v) => row(v)) : [h("p", { className: "note" }, "変数はありません。")]));
   };
   const scopes = select(scope, { globals: "グローバル(全レベル共通)", locals: "ローカル(このレベル)" }, (v) => {
     scope = v as typeof scope;

@@ -47,9 +47,10 @@ export function createHistory(project: Project) {
 
   return {
     past, future,
-    record() {
+    /** withCodeは、js・bp・uiの中身だけの変更も1手にする(エディタの外から書き換えたとき) */
+    record(withCode = false) {
       const now = take();
-      if (now.json !== base.json) {
+      if (now.json !== base.json || (withCode && Object.keys(now.codes).some((id) => now.codes[id] !== base.codes[id]))) {
         const old: Codes = {}, neu: Codes = {};
         for (const id of new Set([...Object.keys(base.codes), ...Object.keys(now.codes)])) {
           if (base.codes[id] === now.codes[id]) continue;
